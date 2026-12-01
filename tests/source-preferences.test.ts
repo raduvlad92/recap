@@ -88,7 +88,8 @@ describe('per-source Shorts visibility', () => {
   it('keeps disabled Shorts in archive loads, archive merges and exports for immediate re-enabling', async () => {
     const fullTranscript = 'An original transcript. '.repeat(8000);
     const state = withSourceShortsPreference(workspace(), source.id, false);
-    const archived = await readArchiveRecords(async () => [update('archive-short', { isShort: true, content: fullTranscript })], [source.id], new AbortController().signal);
+    const record = update('archive-short', { isShort: true, content: fullTranscript });
+    const archived = await readArchiveRecords(async () => [{ id: record.id, published_at: record.publishedAt, record }], [source.id], new AbortController().signal);
     expect(archived.rejected).toBe(0);
     expect(archived.updates[0].content).toBe(fullTranscript);
     const complete = mergeWorkspaceUpdates(state.importedUpdates, archived.updates);

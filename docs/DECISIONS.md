@@ -1,5 +1,9 @@
 # Decisions and interview
 
+## 1 December 2026 — repair the Tech feed
+
+The founder authorized recovering the archive, newer videos, caption coverage, takeaways and keywords after reviewing the live diagnosis. Use the existing provider budget and explicit content review. [Recovery scope and evidence](tech/TECH-FEED-RECOVERY-2026-12-01.md)
+
 **26 November — preserve explicit review and paid gates.** The existing Keep held decision remains binding. The queue candidate stages and can undo before apply, and the earlier held proof is outside the shortcuts. The $0.75 paid sample is proposed, with no spend or runtime enablement authorized by this evidence. [Analysis and review gates](tech/VIDEO-ANALYSIS-REPLAY-2026-11-26.md).
 
 ## 25 November 2026 — bound automatic video review drafts

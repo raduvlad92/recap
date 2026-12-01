@@ -282,7 +282,7 @@ describe('sample migration through browser and cloud persistence', () => {
   it('filters fictional archive records while retaining full real transcripts, annotations and similar IDs', async () => {
     const real = update('sample-real-record');
     const records = [real, update('sample-01'), update('renamed-demo', { sourceId: 'northstar-main' }), update('marked-demo', { isSample: true })];
-    const loaded = await readArchiveRecords(async () => records, [source.id, 'northstar-main'], new AbortController().signal);
+    const loaded = await readArchiveRecords(async () => records.map(record => ({ id: record.id, published_at: record.publishedAt, record })), [source.id, 'northstar-main'], new AbortController().signal);
     expect(loaded.rejected).toBe(3);
     expect(loaded.updates).toEqual([real]);
     expect(loaded.updates[0].content).toBe(real.content);

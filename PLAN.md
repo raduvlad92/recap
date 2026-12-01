@@ -1,6 +1,10 @@
 # Tracked implementation and validation plan
 
-**26 November — prepare the checked three-channel pilot.** After the migration-read credential is available and the PM merges the reviewed head, verify the exact migrations and serving release. Install the scope through checked restoration, then observe the first scheduled proof and the next tick for deduplication. The existing TechLinked schedule remains live pending that release. [Pilot operating plan](docs/tech/CHECKED-YOUTUBE-PILOT.md).
+## Tech feed recovery · 1 December
+
+Complete the checked release and verify the paged archive in the signed-in Tech feed. Verify retained caption tracks, recover missing captions under the existing budget controls, and extend the checked scheduled YouTube pilot. Then observe paired, reviewed takeaways and keywords on the resulting cards. [Scope and production evidence](docs/tech/TECH-FEED-RECOVERY-2026-12-01.md)
+
+**Checked three-channel pilot.** After the PM merges the reviewed head, verify the exact migrations and serving release. Install the scope through checked restoration, then observe the first scheduled proof and the next tick for deduplication. The existing TechLinked schedule remains live pending that release. [Pilot operating plan](docs/tech/CHECKED-YOUTUBE-PILOT.md).
 
 **26 November — video analysis rollout.** Keep the automatic worker off through R1. Prepare and rehearse a $0.75 manifest-bound gate before a separately approved ten-video short-transcript proof. Require both acceptable drafts on at least nine videos, then representative coverage before enabling the scheduler. Coordinate the grouped review queue migration and owner timing as separate post-R1 work. [Replay and enablement plan](docs/tech/VIDEO-ANALYSIS-REPLAY-2026-11-26.md).
 

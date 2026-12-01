@@ -1,5 +1,9 @@
 # Current status
 
+## Current production checkpoint · 1 December
+
+The two newer TechLinked uploads are classified as regular in production, and the abandoned HTTP frame and missing migration-read credential have been addressed. The checked main release is in progress. The archive pagination and recurring provider-format fix is a separate candidate. Caption completeness, broader scheduled ingestion and published analysis still require live evidence. [Recovery and readbacks](docs/tech/TECH-FEED-RECOVERY-2026-12-01.md)
+
 **26 November — production tech feed recovered for existing uploads.** The approved format-only transaction changed 36 archive records. Production readback matched all 36 and all other record hashes. The signed-in headless main feed displayed all eight uploads newer than November 13 and excluded the confirmed Shorts. The three-channel pilot is a separate checked candidate. [Pilot operating plan](docs/tech/CHECKED-YOUTUBE-PILOT.md).
 
 **26 November — video analysis and review candidates.** The offline November replay produced 210/241 valid draft shapes and both drafts for 69/88 paired videos. The three-channel model projects $4.26 base / $6.70 stress per month at 36 archived videos. Automatic analysis stays off pending the checked release and separate paid-proof authorization. The review queue candidate stages reversible bulk decisions before explicit apply. [Offline replay and proposed gates](docs/tech/VIDEO-ANALYSIS-REPLAY-2026-11-26.md) · [Review queue draft PR](https://github.com/raduvlad92/recap/pull/47).
