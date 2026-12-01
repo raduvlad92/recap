@@ -93,11 +93,13 @@ it('reads Apify metadata only with the explicitly selected approved credential',
   const fetcher = async (input, init) => {
     expect(init.headers.authorization).toBe('Bearer approved-fixture');
     return Response.json({ data:new URL(input).pathname.includes('/actor-builds/') ?
-      { id:'testBuild', status:'SUCCEEDED', actId:'testActor' } :
-      { taggedBuilds:{ latest:{ buildId:'testBuild', buildNumber:'0.0.340' } }, pricingInfos:[price] } });
+      { id:'testBuild', buildNumber:'0.0.340', status:'SUCCEEDED', actId:'testActor' } :
+      { id:'testActor', taggedBuilds:{ latest:{ buildId:'newerBuild', buildNumber:'0.0.342' } }, pricingInfos:[price] } });
   };
   await expect(verifyReviewedApifyBuild({ authorityFile, reviewed, fetcher, at:Date.parse('2026-11-25T12:00:00Z') }))
     .resolves.toMatchObject({ buildNumber:'0.0.340', pricingVerified:true });
+  await expect(verifyReviewedApifyBuild({ authorityFile, reviewed: { ...reviewed, buildNumber:'0.0.342' }, fetcher }))
+    .rejects.toThrow('Reviewed Apify build identity changed');
   await expect(verifyReviewedApifyBuild({ reviewed, fetcher })).rejects.toThrow('Approved Apify authority file required');
 });
 
