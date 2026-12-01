@@ -1,5 +1,9 @@
 # Demo and evidence log
 
+## 1 December 2026 · Tech feed recovery
+
+Production readback verified two newer TechLinked format repairs and the checked deploy prerequisites. The archive timing figures come from authenticated-role database queries. The archive patch still needs a deployed signed-in check. [Evidence](tech/TECH-FEED-RECOVERY-2026-12-01.md)
+
 **26 November — offline replay and headless review.** The private November manifest produced 210/241 valid draft shapes offline with 63 recorded provider failures and simulated replacements. The actual review component passed keyboard flow, undo, fixture apply and width checks at 1440 and 390 px. No production write or supplier spend. [Aggregate results](tech/VIDEO-ANALYSIS-REPLAY-2026-11-26.md) · [Review screenshots and tests](https://github.com/raduvlad92/recap/pull/47).
 
 **25 November, 22:36 UTC — production tech feed readback.** A read-only database and serving-code comparison reproduced the latest visible date and 36 unclassified videos. Nine scheduled frames completed, and the exact-main analysis deployment remained failed. New supplier spend was USD 0. [Readback and recovery plan](tech/TECH-FEED-RECOVERY-2026-11-25.md).

@@ -211,6 +211,15 @@ export function normalizeYouTubeItems(items: unknown, source: Source, maxItems =
     if (transcriptSegments.length > 10_000) throw new CollectionError(413, 'provider_content_too_large', 'The complete caption track exceeds the accepted cue bound.');
     const date = typeof row.date === 'string' ? Date.parse(row.date) : NaN;
     const refs = Array.isArray(row.descriptionLinks) ? row.descriptionLinks : [];
+    const videoFormat = classifyProviderVideoFormat(row, url);
+    // The pinned Streamers Actor can omit both Shorts flags. Only use duration
+    // with an exact watch upload and matching item ID, and only to exclude Shorts.
+    const id = youtubeVideoId(url);
+    const exactWatchUpload = id && row.type === 'video' && (row.id === id || row.videoId === id)
+      && ![row.id, row.videoId].some(value => typeof value === 'string' && /^[A-Za-z0-9_-]{11}$/.test(value) && value !== id)
+      && url === 'https://www.youtube.com/watch?v=' + id;
+    const duration = exactWatchUpload && typeof row.duration === 'string' ? /^(\d{2}):([0-5]\d):([0-5]\d)$/.exec(row.duration) : null;
+    const aboveShortsLimit = duration !== null && Number(duration[1]) * 3600 + Number(duration[2]) * 60 + Number(duration[3]) > 180;
     updates.set(url, {
       id: 'live-' + createHash('sha256').update(source.id + '\n' + url).digest('hex').slice(0, 24), sourceId: source.id, contributorIds: [],
       title: plainText(row.title, 240) || 'Untitled video', summary: transcript ? transcript.slice(0, 700) : description,
@@ -221,7 +230,7 @@ export function normalizeYouTubeItems(items: unknown, source: Source, maxItems =
         return link ? [{ title: plainText(ref.text, 160) || new URL(link).hostname, url: link }] : [];
       }),
       insights: [], ...(typeof row.duration === 'string' ? { duration: plainText(row.duration, 30) } : {}),
-      ...(typeof row.isShort === 'boolean' ? { isShort: row.isShort } : typeof row.isShorts === 'boolean' ? { isShort: row.isShorts } : {}), ...videoFormatFields(classifyProviderVideoFormat(row, url)),
+      ...(typeof row.isShort === 'boolean' ? { isShort: row.isShort } : typeof row.isShorts === 'boolean' ? { isShort: row.isShorts } : {}), ...videoFormatFields(videoFormat.kind === 'unknown' && aboveShortsLimit ? { kind: 'regular', basis: 'provider' } : videoFormat),
       ...(safeLink(row.thumbnailUrl, url) ? { image: safeLink(row.thumbnailUrl, url) } : {}), isSample: false,
       coverage: transcript ? 'Existing captions collected; visual content and transcript completeness not verified' : 'Metadata only: video description; captions unavailable; video content not analyzed',
     });
