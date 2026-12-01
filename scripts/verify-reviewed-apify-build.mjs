@@ -26,8 +26,10 @@ export async function verifyReviewedApifyBuild({ authorityFile, reviewed, fetche
     return (await response.json()).data;
   };
   const [build, actor] = await Promise.all([get('actor-builds/' + reviewed.buildId), get('actors/streamers~youtube-scraper')]);
-  if (build?.id !== reviewed.buildId || build.status !== 'SUCCEEDED' || build.actId !== reviewed.actorId ||
-      actor?.taggedBuilds?.latest?.buildId !== reviewed.buildId || actor.taggedBuilds.latest.buildNumber !== reviewed.buildNumber) {
+  // The launch passes the reviewed build number explicitly. A newer mutable
+  // latest tag neither changes that build nor authorizes a version switch.
+  if (build?.id !== reviewed.buildId || build.buildNumber !== reviewed.buildNumber ||
+      build.status !== 'SUCCEEDED' || build.actId !== reviewed.actorId || actor?.id !== reviewed.actorId) {
     throw new Error('Reviewed Apify build identity changed');
   }
   const price = actor.pricingInfos.filter(row => Date.parse(row.startedAt) <= at)
