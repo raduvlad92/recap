@@ -1,6 +1,6 @@
 import { DELETION_EVENT, deletionMarkerKey, readDeletionMarker } from './account-deletion';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { createClient } from '@supabase/supabase-js';
+import { createClient, type SupabaseClient } from '@supabase/supabase-js';
 import { useRecapAuth } from './auth';
 import { createDefaultWorkspace, isFictionalUpdate, removeFictionalWorkspaceContent } from './fixtures';
 import { applyFollowToggle, followReasons as reasonsFor, mergeCollection, mergeWorkspaceUpdates, normalizeSourceUrl, resolveFollowedSources, removeSourceCollection, saveSourceCollection, sanitizeSettings, sanitizeArchivedUpdate, sanitizeWorkspace, scopesFor, sourceCounts as countSources, sourceIdForUrl, unique, withSourceShortsPreference } from './domain';
@@ -12,7 +12,7 @@ export type SaveStatus = 'loading' | 'local' | 'saving' | 'saved' | 'error' | 'c
 interface Cache { state: WorkspaceState; updatedAt: string | null; dirty: boolean }
 interface LoadedCache extends Cache { storedState: WorkspaceState }
 interface View { owner: string; state: WorkspaceState; loaded: boolean }
-interface Archive { owner: string; updates: SourceUpdate[]; error: string | null; loading?: boolean }
+interface Archive { owner: string; updates: SourceUpdate[]; error: string | null; loading?: boolean; initialLoading?: boolean }
 const EMPTY_UPDATES: SourceUpdate[] = [];
 const CACHE_PREFIX = 'therecap.workspace.v1.';
 const cacheKey = (owner: string) => `${CACHE_PREFIX}${encodeURIComponent(owner)}`;
@@ -83,22 +83,76 @@ export function prepareWorkspaceLoad(record: { state: unknown; updated_at: strin
   return { state, storedState, conflict, updatedAt, dirty: !conflict && (!!cache?.dirty || !record || storedRemote !== record.state) };
 }
 
-export async function readArchiveRecords(readPage: (offset: number, signal: AbortSignal) => Promise<unknown[]>, knownSourceIds: string[], signal: AbortSignal): Promise<{ updates: SourceUpdate[]; rejected: number }> {
+export const ARCHIVE_PAGE_SIZE = 24;
+type ArchiveCursor = { id: string; published_at: string };
+type ArchiveRow = ArchiveCursor & { record: unknown };
+type ArchiveResult = { updates: SourceUpdate[]; rejected: number };
+type ReadArchivePage = (cursor: ArchiveCursor | null, limit: number, signal: AbortSignal) => Promise<ArchiveRow[]>;
+
+export async function readArchiveRecords(
+  readPage: ReadArchivePage,
+  knownSourceIds: string[],
+  signal: AbortSignal,
+  onProgress?: (result: ArchiveResult) => void,
+): Promise<ArchiveResult> {
   const updates: SourceUpdate[] = [];
   const knownSources = new Set(knownSourceIds);
   let rejected = 0;
-  for (let offset = 0; ; offset += 1000) {
-    if (signal.aborted) throw new DOMException('Archive read cancelled.', 'AbortError');
-    const records = await readPage(offset, signal);
-    if (signal.aborted) throw new DOMException('Archive read cancelled.', 'AbortError');
-    for (const record of records) {
+  let cursor: ArchiveCursor | null = null;
+  let limit = ARCHIVE_PAGE_SIZE;
+  for (;;) {
+    signal.throwIfAborted();
+    let rows: ArchiveRow[];
+    try {
+      rows = await readPage(cursor, limit, signal);
+    } catch (error) {
+      signal.throwIfAborted();
+      // A dense page of long transcripts can still hit the database deadline.
+      if (!(error instanceof Error && error.name === 'ArchiveStatementTimeout') || limit === 1) throw error;
+      limit = Math.max(1, Math.floor(limit / 2));
+      continue;
+    }
+    signal.throwIfAborted();
+    for (const { record } of rows) {
       const cleaned = removeFictionalWorkspaceContent({ version: 1, importedUpdates: [record] });
       const update = sanitizeArchivedUpdate(cleaned.importedUpdates[0]);
       if (!update || isFictionalUpdate(update) || !knownSources.has(update.sourceId)) { rejected++; continue; }
       updates.push(update);
     }
-    if (records.length < 1000) return { updates, rejected };
+    if (rows.length < limit) return { updates, rejected };
+    const last = rows[rows.length - 1];
+    cursor = { id: last.id, published_at: last.published_at };
+    onProgress?.({ updates: [...updates], rejected });
   }
+}
+
+function readWorkspaceArchive(
+  client: SupabaseClient,
+  owner: string,
+  sources: Source[],
+  signal: AbortSignal,
+  onProgress?: (result: ArchiveResult) => void,
+): Promise<ArchiveResult> {
+  const literal = (value: string) => JSON.stringify(value);
+  return readArchiveRecords(async (cursor, limit, requestSignal) => {
+    let query = client.from('reader_source_updates').select('id,published_at,record').eq('user_id', owner)
+      .order('published_at', { ascending: false }).order('id', { ascending: true }).limit(limit);
+    if (cursor) {
+      const date = literal(cursor.published_at), id = literal(cursor.id);
+      query = query.or(`published_at.lt.${date},and(published_at.eq.${date},id.gt.${id})`);
+    }
+    const result = await query.abortSignal(requestSignal);
+    if (result.error) {
+      const error = new Error(result.error.message);
+      if (result.error.code === '57014') error.name = 'ArchiveStatementTimeout';
+      throw error;
+    }
+    return result.data ?? [];
+  }, sources.map(source => source.id), signal, onProgress);
+}
+
+function rejectedArchiveMessage(rejected: number): string | null {
+  return rejected ? `${rejected} archived updates could not be displayed because their source or record is invalid. Your collection and other history are preserved.` : null;
 }
 
 export function useWorkspace() {
@@ -198,33 +252,39 @@ export function useWorkspace() {
         remoteReady.current = true;
         const { state: next, storedState: storedNext, conflict } = loaded;
         dirty.current = loaded.dirty;
+        const request = archiveRequest.current;
+        const stillCurrent = () => generation.current === current && ownerRef.current === owner && boundaryRef.current === boundary && archiveRequest.current === request && !abort.signal.aborted;
+        let installed = false;
+        const showWorkspace = () => {
+          if (installed) return;
+          installed = true;
+          install({ owner, state: next, loaded: true }, storedNext);
+          if (conflict) {
+            // Keep the draft's original revision so it cannot overwrite an unseen cloud revision.
+            remoteTimestamp.current = cache!.updatedAt;
+            remoteReady.current = false;
+            setSaveStatus('conflict'); setError('Your cloud workspace changed elsewhere. This browser’s changes are kept locally. Export them before loading the cloud version.');
+          } else {
+            setSaveStatus(dirty.current ? 'saving' : 'saved');
+            writeCache(owner, { state: storedNext, updatedAt: remoteTimestamp.current, dirty: dirty.current });
+            if (dirty.current) setSaveRequest(value => value + 1);
+          }
+        };
         if (Array.isArray(next.sourceCollections)) {
           try {
-            const { updates, rejected } = await readArchiveRecords(async (offset, signal) => {
-              const result = await client.from('reader_source_updates').select('record').eq('user_id', owner).order('id', { ascending: true }).range(offset, offset + 999).abortSignal(signal);
-              if (result.error) throw new Error(result.error.message);
-              return (result.data ?? []).map(row => row.record);
-            }, next.customSources.map(source => source.id), abort.signal);
-            if (generation.current !== current || (ownerRef.current !== owner || boundaryRef.current !== boundary) || abort.signal.aborted) return;
-            setArchive({ owner, updates, error: rejected ? `${rejected} archived updates could not be displayed because their source or record is invalid. Your collection and other history are preserved.` : null });
+            const { updates, rejected } = await readWorkspaceArchive(client, owner, next.customSources, abort.signal, page => {
+              if (!stillCurrent() || deleting.current) return;
+              setArchive({ owner, updates: page.updates, error: null, loading: true, initialLoading: true });
+              showWorkspace();
+            });
+            if (!stillCurrent() || deleting.current) return;
+            setArchive({ owner, updates, error: rejectedArchiveMessage(rejected) });
           } catch (archiveLoadError) {
-            if (generation.current !== current || (ownerRef.current !== owner || boundaryRef.current !== boundary) || abort.signal.aborted) return;
-            setArchive({ owner, updates: [], error: `Collected history could not be loaded: ${messageFor(archiveLoadError)} Your sources and collection are preserved. Retry to refresh history only.` });
+            if (!stillCurrent() || deleting.current) return;
+            setArchive(previous => ({ owner, updates: previous.owner === owner ? previous.updates : [], error: `Collected history could not be loaded: ${messageFor(archiveLoadError)} Your sources and collection are preserved. Retry to refresh history only.` }));
           }
         }
-        if (generation.current !== current || (ownerRef.current !== owner || boundaryRef.current !== boundary) || abort.signal.aborted) return;
-        install({ owner, state: next, loaded: true }, storedNext);
-        if (conflict) {
-          // Keep the local draft's original base revision. Editing a conflicted
-          // draft must not turn the unseen cloud revision into permission to overwrite it.
-          remoteTimestamp.current = cache!.updatedAt;
-          remoteReady.current = false;
-          setSaveStatus('conflict'); setError('Your cloud workspace changed elsewhere. This browser’s changes are kept locally. Export them before loading the cloud version.');
-        } else {
-          setSaveStatus(dirty.current ? 'saving' : 'saved');
-          writeCache(owner, { state: storedNext, updatedAt: remoteTimestamp.current, dirty: dirty.current });
-          if (dirty.current) setSaveRequest(value => value + 1);
-        }
+        if (stillCurrent()) showWorkspace();
       } catch (loadError) {
         if (generation.current !== current || (ownerRef.current !== owner || boundaryRef.current !== boundary) || abort.signal.aborted) return;
         install({ owner, state: cache?.state ?? createDefaultWorkspace(), loaded: true }, cache?.storedState);
@@ -404,14 +464,33 @@ export function useWorkspace() {
       else { try { localStorage.removeItem(cacheKey(owner)); } catch { /* Cloud deletion succeeded. */ } }
       setArchiveRefreshEpoch(value => value + 1);
       setSaveStatus('saved'); setError(null); return true;
-    } catch (clearError) { if (generation.current === current) { setSaveStatus('error'); setError(messageFor(clearError)); } return false; }
-    finally { if (generation.current === current) { saving.current = false; deleting.current = false; } }
+    } catch (clearError) {
+      if (generation.current === current) { setSaveStatus('error'); setError(messageFor(clearError)); }
+      return false;
+    } finally {
+      if (generation.current === current) {
+        saving.current = false;
+        deleting.current = false;
+        setArchive(previous => previous.owner === owner && previous.loading ? {
+          owner, updates: previous.updates,
+          error: previous.error ?? 'Collected history could not be loaded: The archive read was interrupted. Your sources and collection are preserved. Retry to refresh history only.',
+        } : previous);
+      }
+    }
   }, [client, install, mutate, owner, boundary]);
   const resetWorkspace = useCallback(() => clearStoredWorkspace({ ...createDefaultWorkspace(), sourceCollections: [] }), [clearStoredWorkspace]);
   const deleteWorkspace = useCallback(() => clearStoredWorkspace(null), [clearStoredWorkspace]);
   const exportWorkspace = useCallback(() => {
     if (!viewRef.current.loaded || viewBoundary.current !== boundaryRef.current || viewRef.current.owner !== ownerRef.current) return JSON.stringify({ notice: 'Wait for your current workspace to finish loading before exporting.' });
-    return JSON.stringify({ ...persistedState.current, archivedUpdates: archiveRef.current.owner === ownerRef.current ? archiveRef.current.updates : [], ...(archiveRef.current.owner === ownerRef.current && archiveRef.current.error ? { archiveNotice: archiveRef.current.error } : {}), exportedAt: new Date().toISOString(), notice: 'Contains your private workspace and collected source material. Collection does not establish complete coverage or AI analysis.' }, null, 2);
+    const currentArchive = archiveRef.current.owner === ownerRef.current ? archiveRef.current : undefined;
+    const archiveNotice = currentArchive?.error ?? (currentArchive?.loading ? 'The collected history is still loading. This export contains only the records loaded so far.' : null);
+    return JSON.stringify({
+      ...persistedState.current,
+      archivedUpdates: currentArchive?.updates ?? [],
+      ...(archiveNotice ? { archiveNotice } : {}),
+      exportedAt: new Date().toISOString(),
+      notice: 'Contains your private workspace and collected source material. Collection does not establish complete coverage or AI analysis.',
+    }, null, 2);
   }, []);
   const reloadWorkspace = useCallback((): Promise<void> => {
     discardCacheOnReload.current = true;
@@ -431,23 +510,20 @@ export function useWorkspace() {
     const stillCurrent = () => !abort.signal.aborted && (ownerRef.current === owner && boundaryRef.current === boundary) && generation.current === current && archiveRequest.current === request;
     setArchive(previous => previous.owner === owner ? { ...previous, loading: true } : { owner, updates: [], error: null, loading: true });
     try {
-      const { updates, rejected } = await readArchiveRecords(async (offset, signal) => {
-        const result = await client.from('reader_source_updates').select('record').eq('user_id', owner).order('id', { ascending: true }).range(offset, offset + 999).abortSignal(signal);
-        if (result.error) throw new Error(result.error.message);
-        return (result.data ?? []).map(row => row.record);
-      }, viewRef.current.state.customSources.map(source => source.id), abort.signal);
-      if (stillCurrent()) setArchive({ owner, updates, error: rejected ? `${rejected} archived updates could not be displayed because their source or record is invalid. Your collection and other history are preserved.` : null });
+      const { updates, rejected } = await readWorkspaceArchive(client, owner, viewRef.current.state.customSources, abort.signal);
+      if (stillCurrent()) setArchive({ owner, updates, error: rejectedArchiveMessage(rejected) });
     } catch (archiveLoadError) {
       if (stillCurrent()) setArchive(previous => ({ owner, updates: previous.owner === owner ? previous.updates : [], error: `Collected history could not be loaded: ${messageFor(archiveLoadError)} Your sources, local changes and collection are preserved. Retry to refresh history only.` }));
     } finally { if (archiveRetryAbort.current === abort) archiveRetryAbort.current = null; }
   }, [client, owner, boundary]);
   useEffect(() => () => { archiveRetryAbort.current?.abort(); }, []);
 
+  const archiveInitializing = archive.owner === owner && archive.initialLoading === true;
   // Poll a small private archive-change projection while visible, then read only changed
   // archive IDs through the reader's own RLS. Background analysis never edits a
   // local workspace draft, and account/reset changes invalidate in-flight work.
   useEffect(() => {
-    if (!isLoaded || !client || owner === 'guest') return;
+    if (!isLoaded || !client || owner === 'guest' || archiveInitializing) return;
     const current = generation.current;
     const abort = new AbortController();
     let busy = false;
@@ -493,7 +569,7 @@ export function useWorkspace() {
     const onVisible = () => { if (document.visibilityState !== 'hidden') void refresh(); };
     document.addEventListener('visibilitychange', onVisible);
     return () => { abort.abort(); window.clearInterval(timer); document.removeEventListener('visibilitychange', onVisible); };
-  }, [client, isLoaded, owner, loadRequest, archiveRefreshEpoch, boundary]);
+  }, [client, isLoaded, owner, loadRequest, archiveRefreshEpoch, archiveInitializing, boundary]);
 
   // A same-tab request or another tab's marker fences callbacks synchronously,
   // before React renders. A lost POST reply keeps the original pending identity;

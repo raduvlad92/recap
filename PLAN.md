@@ -1,5 +1,9 @@
 # Tracked implementation and validation plan
 
+## Tech feed recovery · 1 December
+
+Complete the checked release and verify the paged archive in the signed-in Tech feed. Verify retained caption tracks, recover missing captions under the existing budget controls, and extend the checked scheduled YouTube pilot. Then observe paired, reviewed takeaways and keywords on the resulting cards. [Scope and production evidence](docs/tech/TECH-FEED-RECOVERY-2026-12-01.md)
+
 **26 November — video analysis rollout.** Keep the automatic worker off through R1. Prepare and rehearse a $0.75 manifest-bound gate before a separately approved ten-video short-transcript proof. Require both acceptable drafts on at least nine videos, then representative coverage before enabling the scheduler. Coordinate the grouped review queue migration and owner timing as separate post-R1 work. [Replay and enablement plan](docs/tech/VIDEO-ANALYSIS-REPLAY-2026-11-26.md).
 
 **25 November — recover the signed-in tech feed.** Resolve the 36 format gaps starting with the eight newer videos, prove ordinary scheduled discovery across an expanded bounded cohort, complete the checked analysis deployment and verify reviewed takeaways and keywords on the cards before accepting the daily cutoff. [Ordered plan and pass criteria](docs/tech/TECH-FEED-RECOVERY-2026-11-25.md).

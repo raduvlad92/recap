@@ -23,6 +23,17 @@ describe('format evidence', () => {
     const result = normalizeItem(input.sources[0], { ...raw, id, url, channelUrl: source.url, input: source.url, date: '2026-10-20T00:00:00Z', title: '#shorts' }, input);
     expect(result.update.videoFormat.kind).toBe(kind);
   });
+  it.each([
+    [{ id, duration: '00:03:01' }, 'regular'],
+    [{ id, duration: '00:03:00' }, 'unknown'],
+    [{ id, duration: '00:60:00' }, 'unknown'],
+    [{ duration: '00:11:05' }, 'unknown'],
+    [{ id, videoId: 'lmnopqrstuv', duration: '00:11:05' }, 'unknown'],
+    [{ id, duration: '00:11:05', url: 'https://youtu.be/' + id }, 'unknown'],
+    [{ id, duration: '00:11:05', isShort: true }, 'short'],
+  ])('uses the pinned provider runtime only to exclude Shorts for an exact upload: %j', (raw, kind) => {
+    expect(normalizeYouTubeItems([{ url, type: 'video', ...raw }], source)[0].videoFormat?.kind).toBe(kind);
+  });
   it('retains positive Shorts evidence over a conflicting generic/negative declaration', () => {
     const short = { url, isShort: true, videoFormat: { kind: 'short' as const, basis: 'provider' as const } };
     expect(mergedVideoFormat(short, { url, isShort: false }).kind).toBe('short');
