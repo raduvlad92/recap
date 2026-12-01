@@ -2,7 +2,7 @@
 
 ## Tech feed recovery · 1 December
 
-Complete the checked release and verify the paged archive in the signed-in Tech feed. Verify retained caption tracks, recover missing captions under the existing budget controls, and extend the checked scheduled YouTube pilot. Then observe paired, reviewed takeaways and keywords on the resulting cards. [Scope and production evidence](docs/tech/TECH-FEED-RECOVERY-2026-12-01.md)
+The paged archive passed a production authenticated API check. Observe the 18:00 and 19:00 UTC pilot slots and record exact new source coverage and deduplication before recurring activation. Recover missing caption tracks under the existing budget controls. Re-estimate a ten-video analysis sample after collection and require enough headroom for the full next-call reservation before launching. Follow explicit content review before checking the reader takeaways and keywords. [Scope and production evidence](docs/tech/TECH-FEED-RECOVERY-2026-12-01.md)
 
 **26 November — prepare the checked three-channel pilot.** After the migration-read credential is available and the PM merges the reviewed head, verify the exact migrations and serving release. Install the scope through checked restoration, then observe the first scheduled proof and the next tick for deduplication. The existing TechLinked schedule remains live pending that release. [Pilot operating plan](docs/tech/CHECKED-YOUTUBE-PILOT.md).
 

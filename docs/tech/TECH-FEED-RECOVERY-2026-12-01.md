@@ -32,3 +32,15 @@ Independent public upload lists returned 12 uploads since November 25 for the th
 The reviewed build 0.0.340 still resolves under the original Apify account, matches the Actor and reports success. The advertised pricing digest matches. The mutable latest label moved to 0.0.342. The updated readiness check verifies the exact pinned build and its current price without switching builds.
 
 The follow-up release combines the existing checked three-channel source pilot, early provider receipt capture, the $18 operating stop and the manifest-bound $0.75 analysis proof. The schema changes install the controls and keep production generation and expanded discovery behind their own activation steps. Verify all five journal entries in order, then observe an eligible UTC-day source proof and its follow-up tick. For analysis, freeze exact recent regular video/transcript revisions, run the bounded paired proof and exercise the existing explicit review path.
+
+## Production follow-through
+
+[PR #73](https://github.com/raduvlad92/recap/pull/73) passed all seven checks and deployed as `7c931b0`. The real authenticated archive API read 635 unique records in 27 pages. The first two pages took 479 ms and 438 ms. Both recovered videos appeared on page one with saved captions. [Release run](https://github.com/raduvlad92/recap/actions/runs/46698236633)
+
+The encrypted recovery archive fully decoded with `pg_restore`. All five [PR #74](https://github.com/raduvlad92/recap/pull/74) migrations passed the rollback rehearsal, committed together at 17:11:16 UTC and matched their exact Git digests on journal readback. The $18 operating stop is installed under the existing $20 hard cap.
+
+The initial follow-up deployment promoted both Workers and paused at the static asset check. An independent comparison subsequently matched all 70 files. The saved checkpoint then completed through the checked continuation. Production reports `5487caa`, epoch 13, active. Anonymous admin returned HTTP 401. [Initial run](https://github.com/raduvlad92/recap/actions/runs/46700364358) · [Successful continuation](https://github.com/raduvlad92/recap/actions/runs/46702781301)
+
+At 17:35 UTC on December 1, the three-channel scope was enabled for that UTC day and verified against the active release. The capped allowance reserves $2.50 and raises the shared monthly commitment to $7.192927191. The existing per-channel daily uniqueness rule includes TechLinked's earlier discovery for that date. Check the 18:00 and 19:00 UTC slots for exact source yield, charge receipts and duplicates before recurring activation. The activation had created zero scheduled provider admissions at readback.
+
+The ten shortest eligible unattempted transcripts across the pilot bounds passed an offline source-hash check. The current standard routes model both draft types at $0.894771 base and $1.406143 stress for this exact sample. That exceeds the $0.75 proof ceiling before allowing the full next-call reservation. The proof is awaiting an eligible sample that fits. Zero production model sessions were started. The four missing caption tracks and broader speech coverage remain open.
