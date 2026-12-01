@@ -2,7 +2,7 @@
 
 ## Current production checkpoint · 1 December
 
-The two newer TechLinked uploads are classified as regular in production, and the abandoned HTTP frame and missing migration-read credential have been addressed. The checked main release is in progress. The archive pagination and recurring provider-format fix is a separate candidate. Caption completeness, broader scheduled ingestion and published analysis still require live evidence. [Recovery and readbacks](docs/tech/TECH-FEED-RECOVERY-2026-12-01.md)
+The Tech archive pagination fix is live. An authenticated API check read 635 unique rows in 27 pages and found both recovered TechLinked videos on page one. The collection and analysis Worker release is active after a checked checkpoint continuation. The one-day pilot is enabled for TechLinked, ShortCircuit and GamersNexus. Scheduled yield, four missing caption tracks, broader caption completeness and visible takeaways and keywords remain open. The ten-video analysis estimate exceeds the $0.75 proof cap. [Production evidence](docs/tech/TECH-FEED-RECOVERY-2026-12-01.md#production-follow-through)
 
 **26 November — production tech feed recovered for existing uploads.** The approved format-only transaction changed 36 archive records. Production readback matched all 36 and all other record hashes. The signed-in headless main feed displayed all eight uploads newer than November 13 and excluded the confirmed Shorts. The three-channel pilot is a separate checked candidate. [Pilot operating plan](docs/tech/CHECKED-YOUTUBE-PILOT.md).
 

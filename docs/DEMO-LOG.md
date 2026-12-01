@@ -2,7 +2,7 @@
 
 ## 1 December 2026 · Tech feed recovery
 
-Production readback verified two newer TechLinked format repairs and the checked deploy prerequisites. The archive timing figures come from authenticated-role database queries. The archive patch still needs a deployed signed-in check. [Evidence](tech/TECH-FEED-RECOVERY-2026-12-01.md)
+Production authenticated API verification loaded all 635 private archive rows in 27 pages. The two recovered captioned TechLinked videos appeared on the first page. The five scoped collection and analysis migrations matched their saved journal bytes. The recovered Worker deployment and the three-channel one-day pilot both read back active. Scheduled source yield and visible analysis remain pending. [Evidence](tech/TECH-FEED-RECOVERY-2026-12-01.md)
 
 **26 November — production format-only repair and reader acceptance.** At 22:57:42 UTC on November 25, one guarded transaction updated 36 archived video classifications. Independent readback found 32 regular and four Shorts with identical hashes for all other record fields. At 23:02 UTC, the headless signed-in feed displayed all eight newer uploads and omitted the four Shorts. The sign-in ticket had a 240-second lifetime, and the isolated session was revoked. The repair and audit incurred USD 0 in provider fees.
 
