@@ -32,6 +32,11 @@ export function planRelease(artifact, snapshot) {
     if (!['true', 'false'].includes(value) || workers.jobs.flags?.[flag] !== value) blockers.push('execution_policy_mismatch');
     else policy[flag] = value;
   }
+  const priorDailyBriefing = policy.DAILY_BRIEFING_ENABLED;
+  if (artifact.ownerDailyBriefing !== undefined) {
+    requireState(artifact.mode === 'active' && typeof artifact.ownerDailyBriefing === 'boolean', 'invalid_owner_daily_briefing_policy');
+    if (priorDailyBriefing !== undefined) policy.DAILY_BRIEFING_ENABLED = String(artifact.ownerDailyBriefing);
+  }
   if (policy.REMINDER_EMAIL_ENABLED !== 'false') blockers.push('reminders_must_remain_off');
   // Never infer verified transport from a flag alone. The live adapter must
   // independently compare source-image/code proof before making this receipt.
@@ -41,6 +46,7 @@ export function planRelease(artifact, snapshot) {
   const plan = { schema: 2, action: 'cloudflare-release', target: artifact.release,
     expected: { owner: control.owner, epoch: control.epoch, release: control.release, paused: control.paused, old_host_fenced: control.old_host_fenced, revision: snapshot.revision },
     priorVersions: { web: workers.web.version, jobs: workers.jobs.version }, policy,
+    ...(priorDailyBriefing !== policy.DAILY_BRIEFING_ENABLED ? { priorDailyBriefing } : {}),
     bindings: { web: workers.web.bindingsHash, jobs: workers.jobs.bindingsHash },
     artifactHashes: { web: artifact.hashes?.web, jobs: artifact.hashes?.jobs, sourceWorker: artifact.hashes?.sourceWorker, sourceContainer: artifact.hashes?.sourceContainer },
     sourcePin: pin ? { version: pin.version, image: pin.image, workerHash: pin.workerHash, containerHash: pin.containerHash, enabled: pin.enabled } : null,

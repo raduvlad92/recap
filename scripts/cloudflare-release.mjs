@@ -18,6 +18,7 @@ try {
   let plan, prior = null, remote;
   if (process.env.RELEASE_CHECKPOINT_ID) ({ plan, prior, remote } = await ReleaseJournal.restore(github, process.env.RELEASE_CHECKPOINT_ID, artifact));
   else { plan = planRelease(artifact, await platform.snapshot(artifact, { ordinaryRelease: true })); remote = new ReleaseJournal(github, plan); }
+  if (artifact.ownerDailyBriefing !== undefined && plan.policy.DAILY_BRIEFING_ENABLED !== String(artifact.ownerDailyBriefing)) throw new ReleaseError('release_owner_daily_briefing_policy_changed');
   const verifyMigrations = () => verifyReleaseMigrations({ root, from: plan.expected.release, to: artifact.release,
     token: process.env.CLOUDFLARE_MIGRATION_READ_TOKEN });
   await verifyMigrations();
