@@ -2,6 +2,8 @@
 
 The owner’s saved cutoff is **08:00 Europe/Berlin** (07:00 UTC in December). The existing five-minute Jobs trigger will assemble a private recap from saved, explicitly approved findings. It uses no Apify, OpenRouter or email calls. Any separately scheduled collection or analysis has its own costs.
 
+The recap and its All updates appendix use the original publication time. They include only items published within 72 hours of the cutoff and on or after the switch-on boundary. The reader’s history, library and dated All updates retain older items.
+
 ## Production preflight
 
 Read-only Supabase transactions and native Cloudflare GETs between 16:39 and 16:45 UTC on 2 December established the baseline.
@@ -20,7 +22,7 @@ Read-only Supabase transactions and native Cloudflare GETs between 16:39 and 16:
 ## Checked activation
 
 1. The PM releases after the revision-bound analysis proof has its terminal receipt. Reconfirm that no **Verify and deploy Cloudflare** run is queued or running and that the operator pilot still matches the single enabled daily reader. Coordinate the hourly pilot’s checked restoration for the new epoch with lane TA.
-2. The approved migration path must verify the backup, rehearse and journal `20261202164215_owner_daily_briefing_pilot.sql` at SHA-256 `843be2847e7ed92b8a9ace21c544a913991a855f28a90216af9432e5828db2e6` before the checked deploy. It copies the existing reader enrollment once into a private daily pilot row. Missing enrollment fails closed. The new start time excludes pre-enrollment cutoffs. The migration keeps existing control, snapshot history and the reader’s time and timezone.
+2. The approved migration path must verify the backup, rehearse and journal `20261202164215_owner_daily_briefing_pilot.sql` at SHA-256 `23551e6bb7284af87b1a66623cac76fcb71842a8593c66ec90f3e38dd2355595` before the checked deploy. It copies the existing reader enrollment once into a private daily pilot row. Missing enrollment fails closed. The new start time excludes pre-enrollment cutoffs and provides the publication floor when it falls within the last 72 hours. The migration keeps existing control, snapshot history and the reader’s time and timezone.
 3. The active artifact requests the daily briefing flag on both Workers. The checked controller verifies the previous flag at preflight, then verifies the requested value after promoting both versions. Existing cron and consumer settings and the other execution flags are carried forward.
 4. Read back the applied migration, one enrolled enabled reader, exact active SHA and epoch, both serving flags, and the Jobs cron and consumer. At the first full natural cutoff after activation, allow 15 minutes, then inspect the native frame, its matching exact reader/date job and snapshot, publication state, and citations. Repeat at each of the next two cutoffs. Do not trigger a manual run or change the reader’s schedule.
 

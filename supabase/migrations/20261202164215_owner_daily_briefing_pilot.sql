@@ -17,6 +17,25 @@ join public.daily_briefing_schedules s on s.reader_id=h.reader_id and s.enabled
 join public.reader_collection_policies p on p.user_id=h.reader_id and p.enabled
 where h.singleton and exists(select 1 from public.daily_briefing_control where id and enabled);
 
+-- Bound new snapshots before counting or freezing the inventory. Keep the
+-- normal daily period and its late-arrival rules inside the publication floor.
+do $$
+declare
+  definition text;
+  inventory_query text := 'for a in select q.*from public.reader_source_updates q where q.user_id=p_reader_id and q.published_at<p_cutoff_at';
+  publication_floor text := $floor$
+  and q.published_at>=greatest(p_cutoff_at-interval '72 hours',(
+    select p.starts_at from recap_internal.daily_briefing_pilot p
+    where p.singleton and p.reader_id=p_reader_id))$floor$;
+begin
+  definition:=pg_get_functiondef('public.daily_briefing_input(text,timestamptz,timestamptz,date)'::regprocedure);
+  if length(definition)-length(replace(definition,inventory_query,''))<>length(inventory_query) then
+    raise exception 'Unexpected daily briefing inventory query';
+  end if;
+  execute replace(definition,inventory_query,inventory_query||publication_floor);
+end;
+$$;
+
 create function public.read_owner_daily_briefing_schedule(p_reader_id text)
 returns jsonb language sql stable security invoker set search_path='' as $$
   select jsonb_build_object('enabled',s.enabled and c.enabled,'lastLocalDate',s.last_local_date)
