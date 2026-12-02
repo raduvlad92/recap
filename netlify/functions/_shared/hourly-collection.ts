@@ -60,7 +60,7 @@ const list = (v: unknown): Record<string, unknown>[] => (Array.isArray(v) ? v : 
 const digest = (v: string) => createHash('sha256').update(v).digest('hex');
 const validChannel = (v: unknown): v is string => typeof v === 'string' && /^UC[A-Za-z0-9_-]{22}$/.test(v);
 const unavailable = () => new CollectionError(503, 'hourly_store_unavailable', 'Hourly collection storage is unavailable.');
-const PILOT_DISCOVERY_START_UTC_HOUR = 20;
+const PILOT_DISCOVERY_START_UTC_HOUR = 19;
 
 /** No catalogue, fixture, collection membership or browser-provided inventory. */
 export function followedHourlySources(workspace: WorkspaceState): Source[] {

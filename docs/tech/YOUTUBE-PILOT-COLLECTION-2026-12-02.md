@@ -25,7 +25,22 @@ The December ledger initially showed **$0.04 settled** ($0.042400 Apify and $0 O
 
 ## Candidate schedule
 
-The checked pilot's one daily discovery per channel becomes due at 20:00 UTC. The evening slot follows the 03:21 UTC TechLinked upload and the 18:45 UTC ShortCircuit upload observed in this audit. An eligible later slot can still launch if the first is missed. Hourly checks continue to reconcile admitted runs and service caption work. The three-item result, per-channel UTC-day uniqueness, $0.020 discovery reservation and existing financial limits are retained. The next daily discovery remains the fallback for uploads after the evening run. A daily three-item provider result provides bounded coverage.
+The checked pilot's one daily discovery per channel becomes due at **19:00 UTC**. The comparison uses 14 complete Berlin recap windows from November 18 at 08:00 through December 2 at 08:00. The three public Atom feeds each returned HTTP 200 and 15 entries, with the oldest entry before the window. Matching channel IDs and distinct video IDs gave 24 published uploads (10 TechLinked, 8 ShortCircuit, 6 GamersNexus). [TechLinked RSS](https://www.youtube.com/feeds/videos.xml?channel_id=UCeeFfhMcJa1kjtfZAGskOCA) · [ShortCircuit RSS](https://www.youtube.com/feeds/videos.xml?channel_id=UCdBK94H6oZT2Q7l0-b0xmMg) · [GamersNexus RSS](https://www.youtube.com/feeds/videos.xml?channel_id=UChIs72whgZI9w6d6FhwGGHA)
+
+Each upload goes to the first modeled launch at least five minutes after its publication. The readiness estimate adds 75 minutes for the next hourly collection read and a provisional 15-minute analysis allowance. Scores compare readiness with the first 08:00 Berlin cutoff after publication and that cutoff's preceding review evening. No exact review hour was supplied, so both 21:00 and 22:00 Berlin are shown. The same ranking holds with a 90-minute lead time for the 22:00 review.
+
+| Daily discovery UTC | Ready for next 08:00 recap | Ready by 21:00 Berlin | Ready by 22:00 Berlin | Discovery reservations/day |
+| --- | ---: | ---: | ---: | ---: |
+| **19:00 · selected** | **10/24 (42%)** | 0/24 | **10/24 (42%)** | $0.06 |
+| 20:00 · original proposal | 10/24 (42%) | 0/24 | 0/24 | $0.06 |
+| 18:00 · best by 21:00 review, tied with 17:00 | 2/24 (8%) | 2/24 (8%) | 2/24 (8%) | $0.06 |
+| 22:00 · best later evening capture, tied with 23:00 | 14/24 (58%) | 0/24 | 0/24 | $0.06 |
+| 05:00 · best single slot for the morning cutoff | 24/24 (100%) | 0/24 | 0/24 | $0.06 |
+| 19:00 and 05:00 · budget comparison | 24/24 (100%) | 0/24 | 10/24 (42%) | $0.12 |
+
+19:00 UTC moves the same ten eligible uploads (2 TechLinked, 6 ShortCircuit, 2 GamersNexus) one hour earlier than 20:00. Modeled readiness is 21:15 Berlin in this winter window. A 19:00 slot plus three $0.005 caption fallbacks reserves $0.075 per day, leaving $0.025 of margin against the $0.10/day comparison. Two daily slots use $0.12 before captions, so they cannot fit that ceiling. This estimates timing from publication. It assumes the bounded supplier result returns the video and the transcript and analysis succeed. The six actual transcripts and the separate failed analysis proof are the live evidence.
+
+An eligible later slot can still launch if the first is missed. Hourly checks continue to reconcile admitted runs and service caption work. The three-item result, per-channel UTC-day uniqueness, $0.020 discovery reservation and existing financial limits are retained. The next daily discovery covers uploads published after the evening run within the supplier's result bound.
 
 During the checked release, the pilot scope must be attached to the new serving release and epoch using `restore_hourly_youtube_pilot_checked`. Confirm the live checkpoint and use the exact before image and new revision under the serving control lock. Record the applied statement and rollback rehearsal here before counting production activation as verified. Acceptance uses the scheduled launch and its next hourly reconciliation, with source checks, provider receipts, timed archive yield and duplicate checks for all three channels.
 
