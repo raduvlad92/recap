@@ -78,7 +78,7 @@ export interface DailyBriefingInput {
   omittedUpdates: number;
   missedCycles: number;
 }
-export interface DailyBriefingComposition { status: Exclude<DailyBriefingStatus, 'deleted'>; snapshot: DailyBriefingSnapshot; findingKeys: string[] }
+export interface DailyBriefingComposition { status: Exclude<DailyBriefingStatus, 'failed' | 'deleted'>; snapshot: DailyBriefingSnapshot; findingKeys: string[] }
 
 /** No model call and no newly synthesized wording: source-grounded human
  * approved findings are copied exactly, with every supporting original kept. */
@@ -116,9 +116,12 @@ export function composeDailyBriefing(input: DailyBriefingInput): DailyBriefingCo
   const checked = input.sources.filter(s => s.state === 'checked').length;
   const pending = allUpdates.filter(u => u.state === 'awaiting_review').length, missing = allUpdates.filter(u => u.state === 'content_missing').length;
   const hasGaps = checked < input.sources.length || pending > 0 || missing > 0 || input.omittedUpdates > 0 || input.missedCycles > 0;
-  const status = topics.length ? hasGaps ? 'partial' : 'ready' : pending || missing || checked < input.sources.length || input.omittedUpdates ? 'awaiting_review' : 'quiet';
-  const noticeParts = ['Approved findings are shown in their original approved wording; translation and new cross-source synthesis have not been generated.'];
+  const quiet = input.sources.length > 0 && checked === input.sources.length && allUpdates.length === 0 && input.omittedUpdates === 0;
+  const status = topics.length ? hasGaps ? 'partial' : 'ready' : quiet ? 'quiet' : 'awaiting_review';
+  const noticeParts: string[] = [];
+  if (topics.length) noticeParts.push('Findings are shown in their original approved wording.');
   if (status === 'quiet') noticeParts.push('Checked sources supplied no new items for this period.');
+  if (status === 'awaiting_review') noticeParts.push('No approved findings were available at this cutoff.');
   if (pending) noticeParts.push(`${pending} update${pending === 1 ? '' : 's'} await administrator review.`);
   if (missing) noticeParts.push(`${missing} update${missing === 1 ? '' : 's'} lack usable underlying content.`);
   if (checked < input.sources.length) noticeParts.push(`${input.sources.length - checked} source${input.sources.length - checked === 1 ? '' : 's'} have incomplete or unknown checks.`);
@@ -201,7 +204,7 @@ export function dailyBriefingWorkerAuthorized(request: Request, env: Env = runti
 }
 
 function clientBriefing(raw: unknown): DailyBriefing {
-  if (!object(raw) || !uuidPattern.test(String(raw.id)) || !object(raw.snapshot) || raw.snapshot.version !== 1 || !Array.isArray(raw.snapshot.topics) || !Array.isArray(raw.snapshot.allUpdates) || !object(raw.snapshot.coverage) || !['ready', 'partial', 'quiet', 'awaiting_review'].includes(String(raw.status))) return fail('invalid_saved_briefing', 502);
+  if (!object(raw) || !uuidPattern.test(String(raw.id)) || !object(raw.snapshot) || raw.snapshot.version !== 1 || !Array.isArray(raw.snapshot.topics) || !Array.isArray(raw.snapshot.allUpdates) || !object(raw.snapshot.coverage) || !['ready', 'partial', 'quiet', 'awaiting_review', 'failed'].includes(String(raw.status))) return fail('invalid_saved_briefing', 502);
   return { id: String(raw.id), localDate: String(raw.local_date), cutoffAt: String(raw.cutoff_at), periodStart: String(raw.period_start), status: raw.status as DailyBriefingStatus, snapshot: raw.snapshot as unknown as DailyBriefingSnapshot, createdAt: String(raw.created_at), publishedAt: raw.published_at === null ? null : String(raw.published_at) };
 }
 export function createDailyBriefingsHandler(overrides: Partial<{ env: Env; db: () => DB; verify: typeof authenticate; now: () => number }> = {}) {
@@ -233,14 +236,15 @@ export function createDailyBriefingsHandler(overrides: Partial<{ env: Env; db: (
       if (cursor) query = query.lt('local_date', cursor);
       const [result, workspace, control, schedule, budget] = await Promise.all([
         query, db.from('reader_workspaces').select('state').eq('user_id', readerId).maybeSingle(),
-        db.from('daily_briefing_control').select('enabled').eq('id', true).maybeSingle(), db.from('daily_briefing_schedules').select('enabled,last_local_date').eq('reader_id', readerId).maybeSingle(),
+        db.from('daily_briefing_control').select('enabled,pilot_starts_at').eq('id', true).eq('pilot_reader_id', readerId).maybeSingle(),
+        db.from('daily_briefing_schedules').select('enabled,last_local_date').eq('reader_id', readerId).maybeSingle(),
         readMonthlyProviderBudget(db),
       ]);
       if (result.error || workspace.error || control.error || schedule.error) return fail('briefing_read_failed', 502);
       const rows = result.data || [], briefings = rows.slice(0, limit).map(clientBriefing);
       let nextDueAt: string | null = null;
       const settings = workspace.data?.state?.settings;
-      const enabled = dailyBriefingRuntimeAllowed(env) && control.data?.enabled === true && schedule.data?.enabled === true;
+      const enabled = dailyBriefingRuntimeAllowed(env) && control.data?.enabled === true && !!control.data.pilot_starts_at && schedule.data?.enabled === true;
       if (settings && typeof settings.timezone === 'string' && typeof settings.deliveryTime === 'string') {
         try {
           nextDueAt = briefingCycle(now(), settings.timezone, settings.deliveryTime).nextDueAt;

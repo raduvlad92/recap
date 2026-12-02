@@ -1,6 +1,6 @@
 /** A persisted reader-private briefing. Wording is copied from approved source
  * findings; grouping does not confer approval on new generated claims. */
-export type DailyBriefingStatus = 'ready' | 'partial' | 'quiet' | 'awaiting_review' | 'deleted';
+export type DailyBriefingStatus = 'ready' | 'partial' | 'quiet' | 'awaiting_review' | 'failed' | 'deleted';
 export interface DailyBriefingCitation {
   updateId: string;
   sourceId: string;

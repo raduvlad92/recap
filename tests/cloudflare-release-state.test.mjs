@@ -42,6 +42,17 @@ describe('Cloudflare release coordination without business execution', () => {
     const { artifact, snapshot } = fixture(); snapshot.sourceVerified = false; snapshot.workers.web.flags.REMINDER_EMAIL_ENABLED = snapshot.workers.jobs.flags.REMINDER_EMAIL_ENABLED = 'true';
     expect(planRelease(artifact, snapshot).blockers).toEqual(expect.arrayContaining(['source_artifact_proof_required', 'reminders_must_remain_off']));
   });
+  it('changes only the requested daily briefing flag after fencing both serving versions', () => {
+    const { artifact, snapshot } = fixture();
+    artifact.ownerDailyBriefing = true;
+    for (const worker of Object.values(snapshot.workers)) worker.flags.HOURLY_COLLECTION_ENABLED = 'true';
+    const plan = planRelease(artifact, snapshot);
+    expect(plan.blockers).toEqual([]);
+    expect(plan.priorDailyBriefing).toBe('false');
+    expect(plan.policy).toEqual({ ...flags, HOURLY_COLLECTION_ENABLED: 'true', DAILY_BRIEFING_ENABLED: 'true' });
+    snapshot.workers.jobs.flags.DAILY_BRIEFING_ENABLED = 'true';
+    expect(planRelease(artifact, snapshot).blockers).toContain('execution_policy_mismatch');
+  });
   it('orders pause/drain/upload/transfer/promotion/readback/resume and retains held work', async () => {
     const { plan, snapshot } = fixture(), p = ports(snapshot);
     const result = await runRelease(plan, p.api, p.save);
