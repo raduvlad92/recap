@@ -25,6 +25,7 @@ describe('checked YouTube pilot on disposable PostgreSQL', () => {
   for (const name of readdirSync(migrations).filter(name => name >= '20261111023125' && name <= migration && name.endsWith('.sql')).sort()) {
    server.sql(baseline, readFileSync(new URL(name,migrations),'utf8'));
   }
+  server.sql(baseline, readFileSync(new URL('20261202202017_bind_hourly_youtube_discovery_targets.sql',migrations),'utf8'));
  }, 45_000);
  afterAll(() => server?.close());
 
@@ -89,6 +90,22 @@ describe('checked YouTube pilot on disposable PostgreSQL', () => {
   expect(f.reserve(1)).toMatchObject({claimed:true});
   expect(f.reserve(2)).toMatchObject({claimed:true});
   expect(f.sql(`select count(*)||':'||sum(maximum_usd) from public.collection_budget_reservations where parent_id=${quote(envelopeId)}`)).toBe('3:0.060000');
+ });
+
+ it('persists exact discovery targets for GET-only recovery and rejects post-binding edits', () => {
+  const f=fixture();
+  f.scope();
+  const c=f.claims[0], target={videoId:'abcdefghijk',publishedAt:'2026-10-22T12:00:00.000Z'};
+  const reserve=(entries:unknown[])=>JSON.parse(f.service(`select public.reserve_hourly_youtube_rss_discovery(
+    ${quote(c.checkId)},${quote(c.leaseToken)},${quote('youtube-discovery:'+c.channel+':'+f.day)},${quote(c.job)},.02,${quote(f.day)},${jsonSql(entries)})`));
+  expect(()=>reserve([])).toThrow(/reader_collection_discovery_targets/);
+  expect(f.sql('select count(*) from recap_internal.hourly_youtube_pilot_daily')).toBe('0');
+  const result=reserve([target]);
+  expect(result.claimed).toBe(true);
+  const pending=JSON.parse(f.service(`select public.pending_hourly_providers(${quote(f.claims[0].checkId)},${quote(f.claims[0].leaseToken)})`));
+  expect(pending[0]).toMatchObject({id:result.id,discovery_targets:[target],provider_run_id:null});
+  expect(()=>f.service(`update public.reader_collection_provider_jobs set discovery_targets=${jsonSql([{...target,videoId:'01234567890'}])} where id=${quote(result.id)}`)).toThrow(/PT409/);
+  expect(()=>f.sql('set role authenticated; select discovery_targets from public.reader_collection_provider_jobs')).toThrow(/42501/);
  });
 
  it('admits the $0.075 proof with $0.075 carried and caps one caption fallback per channel', () => {

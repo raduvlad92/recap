@@ -167,11 +167,43 @@ describe('bounded paid channel fallback',()=>{
  const channelId = 'UCabcdefghijklmnopqrstuv';
  const discoveryJob = { providerRunId: 'RunDiscovery123', actorId: YOUTUBE_ACTOR_ID, source: { ...source, url: 'https://www.youtube.com/channel/' + channelId }, maxItems: 3, ledgerId: 'a9a43a2a-c01a-40eb-ae1e-a1d41b52b901', discoveryChannelId: channelId };
  const upload = { channelId, id: 'abcdefghijk', url: source.url, date: '2026-11-04T12:34:56Z', title: 'An attributable upload' };
- const discoveryFetch = (row: unknown) => vi.fn(async (url: RequestInfo | URL) => String(url).includes('actor-runs/') ? body({ data: { id: discoveryJob.providerRunId, actId: YOUTUBE_ACTOR_ID, buildId: values.APIFY_YOUTUBE_BUILD_ID, status: 'SUCCEEDED', defaultDatasetId: 'Dataset1234567', usageTotalUsd: .004 } }) : body([row]));
- it.each(['2026-11-04', '2026-11-04T12:34:56', '2026-02-30T12:34:56Z', undefined])('rejects an imprecise discovery date %s while preserving terminal fees', async date => {
+ const discoveryFetch = (...rows: unknown[]) => vi.fn(async (url: RequestInfo | URL) => {
+  const path = new URL(String(url));
+  if (path.pathname.includes('actor-runs/')) return body({data:{id:discoveryJob.providerRunId,actId:YOUTUBE_ACTOR_ID,buildId:values.APIFY_YOUTUBE_BUILD_ID,status:'SUCCEEDED',defaultDatasetId:'Dataset1234567',usageTotalUsd:.004}});
+  const offset = Number(path.searchParams.get('offset'));
+  return body(rows.slice(offset,offset+1));
+ });
+ it.each(['2026-11-04', '2026-11-04T12:34:56', '2026-02-30T12:34:56Z', undefined])('withholds only an imprecisely dated discovery row %s while preserving terminal fees', async date => {
   const result = await pollStoredApify(discoveryJob, 'user_operator', env, discoveryFetch({ ...upload, date }));
-  expect(result).toMatchObject({ status: 'completed', contentError: 'provider_date_unconfirmed', telemetry: { cost: .004 } });
-  expect(result.result).toBeUndefined();
+  expect(result).toMatchObject({ status: 'completed', withheldDateRows: 1, telemetry: { cost: .004 }, result: { updates: [] } });
+  expect(result.contentError).toBeUndefined();
+ });
+ it('keeps valid rows on both sides of a date-only row', async () => {
+  const middle = { ...upload, id: 'lmnopqrstuv', url: 'https://www.youtube.com/watch?v=lmnopqrstuv', date: '2026-11-04' };
+  const last = { ...upload, id: '01234567890', url: 'https://www.youtube.com/watch?v=01234567890' };
+  const result = await pollStoredApify(discoveryJob,'user_operator',env,discoveryFetch(upload,middle,last));
+  expect(result).toMatchObject({status:'completed',withheldDateRows:1,result:{updates:[{url:upload.url},{url:last.url}]}});
+ });
+ it('uses only persisted RSS targets at launch and to establish an exact date on readback', async () => {
+  const targets = [{videoId:upload.id,publishedAt:'2026-11-04T12:34:56.000Z'}];
+  const launch = vi.fn(async (_url:RequestInfo|URL,_init?:RequestInit)=>body({data:{id:discoveryJob.providerRunId,actId:YOUTUBE_ACTOR_ID,buildId:values.APIFY_YOUTUBE_BUILD_ID}}));
+  await startYouTubeDiscovery(source,channelId,'2026-11-04','user_operator',env,launch,undefined,targets);
+  const [url,init] = launch.mock.calls[0];
+  expect(new URL(String(url)).searchParams.get('maxTotalChargeUsd')).toBe('0.02');
+  expect(new URL(String(url)).searchParams.get('maxItems')).toBe('1');
+  const input = JSON.parse(String(init?.body));
+  expect(input).toMatchObject({startUrls:[{url:upload.url}],maxResults:1});
+  expect(input).not.toHaveProperty('oldestPostDate');
+  const job = {...discoveryJob,discoveryTargets:targets};
+  const get = discoveryFetch({...upload,date:'2026-11-04'});
+  const exact = await pollStoredApify(job,'user_operator',env,get);
+  expect(exact.result?.updates[0]).toMatchObject({url:upload.url,publishedAt:targets[0].publishedAt});
+  expect(get).toHaveBeenCalledTimes(2);
+  const unrequested = {...upload,id:'lmnopqrstuv',url:'https://www.youtube.com/watch?v=lmnopqrstuv'};
+  await expect(pollStoredApify(job,'user_operator',env,discoveryFetch(unrequested))).resolves.toMatchObject({contentError:'provider_video_unconfirmed',telemetry:{cost:.004}});
+  await expect(pollStoredApify(job,'user_operator',env,discoveryFetch())).resolves.toMatchObject({missingDiscoveryTargets:1,result:{updates:[]}});
+  await expect(pollStoredApify(job,'user_operator',env,discoveryFetch({...upload,date:'2026-11-05T12:34:56Z'})))
+   .resolves.toMatchObject({withheldDateRows:1,missingDiscoveryTargets:1,result:{updates:[]}});
  });
  it.each([{ url: 'https://www.youtube.com/channel/' + channelId }, { url: 'https://www.youtube.com/playlist?list=PLabc' }, { url: 'https://www.youtube.com/watch?v=short' }, { url: source.url + '&v=lmnopqrstuv' }, { id: 'lmnopqrstuv' }, { videoId: 'lmnopqrstuv' }])('rejects a non-video or mismatched discovery identity %j', async patch => {
   const result = await pollStoredApify(discoveryJob, 'user_operator', env, discoveryFetch({ ...upload, ...patch }));
