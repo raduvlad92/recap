@@ -328,7 +328,8 @@ describe('provider-only collection and separate metadata repair', () => {
  it('archives a fast checked discovery with corroborated format and skips another same-day launch', async () => {
   const t = setup({ policy: { ...policy, provider_enabled: true } });
   t.store.youtubePilot = async () => ({ readerId: policy.user_id, proofDay: '2026-10-23', recurring: true, channelIds: [channelId,'UCeeFfhMcJa1kjtfZAGskOCA','UChIs72whgZI9w6d6FhwGGHA'] });
-  t.deps.now = () => Date.parse('2026-10-23T01:00:00Z');
+  let now = Date.parse('2026-10-23T19:00:00Z');
+  t.deps.now = () => now;
   const original: SourceUpdate = { ...update, contentKind: 'transcript', content: 'Existing timed captions', duration: '00:05:00',
    transcriptSegments: [{ startSeconds: 200, text: 'Existing timed captions' }], videoFormat: { kind: 'unknown', basis: 'provider' } };
   t.deps.pollApify.mockResolvedValue({ status: 'completed', result: { source, updates: [original], notice: '' },
@@ -339,9 +340,22 @@ describe('provider-only collection and separate metadata repair', () => {
   expect(t.updates()).toMatchObject([{ content: original.content, transcriptSegments: original.transcriptSegments, isShort: false, videoFormat: { kind: 'regular' } }]);
   expect(t.deps.settleBudget).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ terminal: true, actualUsd: .008 }), expect.anything());
   vi.mocked(t.store.providerClaimed).mockResolvedValue(true);
+  now += 3600_000;
   await run();
   expect(t.deps.startDiscovery).toHaveBeenCalledTimes(1);
   expect(t.patch()).toMatchObject({ details: { discoveryStatus: 'already_attempted_today' } });
+ });
+ it('reconciles an earlier discovery without using the current UTC day’s evening allowance', async () => {
+  const job = pending({ item_key: 'youtube-discovery:' + channelId + ':2026-10-22', maximum_usd: .02 });
+  const t = setup({ policy: { ...policy, provider_enabled: true }, pending: [job] });
+  t.store.youtubePilot = async () => ({ readerId: policy.user_id, proofDay: '2026-10-22', recurring: true, channelIds: [channelId,'UCeeFfhMcJa1kjtfZAGskOCA','UChIs72whgZI9w6d6FhwGGHA'] });
+  t.deps.now = () => Date.parse('2026-10-23T18:00:00Z');
+  await createHourlyCollector({ ...t.deps, env: key => key === 'SOURCE_COLLECTION_POLICY' ? 'youtube-provider-only-v1' : envValues[key] })();
+  expect(t.deps.pollApify).toHaveBeenCalledTimes(1);
+  expect(t.updates()).toMatchObject([{ contentKind: 'transcript', content: 'Real source captions' }]);
+  expect(t.deps.startDiscovery).not.toHaveBeenCalled();
+  expect(t.store.reserve).not.toHaveBeenCalled();
+  expect(t.patch()).toMatchObject({ new_count: 1, details: { discoveryStatus: 'pilot_daily_discovery_not_due' } });
  });
  it('keeps scheduled publication feeds out of the scoped YouTube pilot', async () => {
   const publication = { ...source, platform: 'Substack' as const, url: 'https://publication.example/' };
