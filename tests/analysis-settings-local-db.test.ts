@@ -31,7 +31,8 @@ class Session {
    if (this.pending) { clearTimeout(this.pending.timer); this.pending.reject(error); this.pending = undefined; }
   };
   this.child.on('error', fail);
-  this.child.on('exit', code => fail(new Error(`Local psql exited ${code}: ${this.errors}`)));
+  // The process can exit before stderr delivers PostgreSQL's SQLSTATE.
+  this.child.once('close', code => fail(new Error(`Local psql exited ${code}: ${this.errors}`)));
  }
  run(query: string): Promise<string> {
   if (this.pending) throw new Error('One outstanding command per local session');
@@ -41,6 +42,11 @@ class Session {
    this.pending = { marker, resolve, reject, timer };
    this.child.stdin.write(query + '\n\\echo ' + marker + '\n');
   });
+ }
+ pauseStderrUntilExit() {
+  // Exercise an ordering Node permits when the child exits before stderr drains.
+  this.child.stderr.pause();
+  this.child.once('exit', () => this.child.stderr.resume());
  }
  close() { this.child.stdin.end(); this.child.kill('SIGTERM'); }
 }
@@ -160,6 +166,7 @@ describe.skipIf(!available)('actual disposable PostgreSQL analysis model setting
   const initial = settings(), beforePolicies = policiesWithoutModel();
   const auditCount = Number(service("select count(*) from public.admin_audit_events where action='analysis.model.updated';"));
   const first = new Session(args), second = new Session(args);
+  second.pauseStderrUntilExit();
   try {
    await first.run("begin; set local role service_role; set local statement_timeout='5s';");
    const saved = JSON.parse(await first.run(choose(models[1], initial.revision)));
