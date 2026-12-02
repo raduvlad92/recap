@@ -234,21 +234,20 @@ export function createDailyBriefingsHandler(overrides: Partial<{ env: Env; db: (
       if (cursor && !dayPattern.test(cursor)) return fail('invalid_briefing_cursor', 400);
       let query = db.from('daily_briefings').select('*').eq('reader_id', readerId).is('deleted_at', null).order('local_date', { ascending: false }).limit(limit + 1);
       if (cursor) query = query.lt('local_date', cursor);
-      const [result, workspace, control, schedule, budget] = await Promise.all([
+      const [result, workspace, schedule, budget] = await Promise.all([
         query, db.from('reader_workspaces').select('state').eq('user_id', readerId).maybeSingle(),
-        db.from('daily_briefing_control').select('enabled,pilot_starts_at').eq('id', true).eq('pilot_reader_id', readerId).maybeSingle(),
-        db.from('daily_briefing_schedules').select('enabled,last_local_date').eq('reader_id', readerId).maybeSingle(),
+        db.rpc('read_owner_daily_briefing_schedule', { p_reader_id: readerId }),
         readMonthlyProviderBudget(db),
       ]);
-      if (result.error || workspace.error || control.error || schedule.error) return fail('briefing_read_failed', 502);
+      if (result.error || workspace.error || schedule.error) return fail('briefing_read_failed', 502);
       const rows = result.data || [], briefings = rows.slice(0, limit).map(clientBriefing);
       let nextDueAt: string | null = null;
       const settings = workspace.data?.state?.settings;
-      const enabled = dailyBriefingRuntimeAllowed(env) && control.data?.enabled === true && !!control.data.pilot_starts_at && schedule.data?.enabled === true;
+      const enabled = dailyBriefingRuntimeAllowed(env) && schedule.data?.enabled === true;
       if (settings && typeof settings.timezone === 'string' && typeof settings.deliveryTime === 'string') {
         try {
           nextDueAt = briefingCycle(now(), settings.timezone, settings.deliveryTime).nextDueAt;
-          const consumedDay = schedule.data?.last_local_date;
+          const consumedDay = schedule.data?.lastLocalDate;
           if (typeof consumedDay === 'string' && dayPattern.test(consumedDay) && consumedDay >= localParts(Date.parse(nextDueAt), settings.timezone).day) {
             nextDueAt = localBriefingCutoff(addDay(consumedDay, 1), settings.deliveryTime, settings.timezone);
           }

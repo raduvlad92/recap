@@ -132,8 +132,10 @@ describe('daily worker and private route', () => {
     [null, '2026-10-31T07:00:00.000Z'],
     ['2026-10-31', '2026-11-01T07:00:00.000Z'],
   ])('reports the next unconsumed delivery after an early run (%s)', async (lastDay, expected) => {
-    const db = () => ({ from(table: string) {
-      const result = { error: null, data: table === 'daily_briefings' ? [] : table === 'reader_workspaces' ? { state: { settings } } : table === 'daily_briefing_schedules' ? { enabled: true, last_local_date: lastDay } : { enabled: true, pilot_starts_at: '2026-10-30T00:00:00Z' } };
+    const db = () => ({ rpc: vi.fn(async (name: string) => ({
+      error: null, data: name === 'read_owner_daily_briefing_schedule' ? { enabled: true, lastLocalDate: lastDay } : null,
+    })), from(table: string) {
+      const result = { error: null, data: table === 'daily_briefings' ? [] : { state: { settings } } };
       const query: any = { then: (resolve: any) => Promise.resolve(result).then(resolve), maybeSingle: async () => result };
       for (const method of ['select', 'eq', 'is', 'order', 'limit']) query[method] = () => query;
       return query;

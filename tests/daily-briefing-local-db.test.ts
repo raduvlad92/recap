@@ -36,6 +36,7 @@ describe.skipIf(!available)('persisted daily briefings, disposable PostgreSQL', 
     for (const name of readdirSync(dir).filter(x => x.endsWith('.sql') && (x <= '20261031002813_daily_briefings.sql' || x === continuityMigration)).sort()) sql(readFileSync(new URL(name, dir), 'utf8'));
     // Fixture for the already installed, private collection pilot identity.
     sql(`create schema if not exists recap_internal;
+      grant usage on schema recap_internal to service_role;
       create table recap_internal.hourly_youtube_pilot(singleton boolean primary key, reader_id text not null);
       insert into public.reader_workspaces(user_id,state) values(${q(owner)},${j(workspace)});
       insert into public.daily_briefing_schedules(reader_id) values(${q(owner)});
@@ -52,10 +53,11 @@ describe.skipIf(!available)('persisted daily briefings, disposable PostgreSQL', 
       truncate public.collection_jobs cascade;truncate public.collection_budget_reservations cascade;
       update public.social_collection_platforms set enabled=false;
       truncate public.reader_workspaces cascade;truncate public.reader_source_updates cascade;truncate public.reader_collection_policies cascade;truncate public.admin_analysis_reviews cascade;
+      update public.daily_briefing_control set enabled=true;
       insert into public.reader_workspaces(user_id,state)values(${q(owner)},${j(workspace)}),(${q(stranger)},${j(workspace)});
       insert into public.reader_collection_policies(user_id,enabled)values(${q(owner)},true);
       insert into public.daily_briefing_schedules(reader_id,starts_at,settings_changed_at)values(${q(owner)},clock_timestamp()-interval'3 days',clock_timestamp()-interval'3 days');
-      insert into public.daily_briefing_control(id,enabled,pilot_reader_id,pilot_starts_at) values(true,true,${q(owner)},clock_timestamp()-interval'3 days');
+      insert into recap_internal.daily_briefing_pilot(reader_id,starts_at) values(${q(owner)},clock_timestamp()-interval'3 days');
       insert into public.reader_source_updates(user_id,id,source_id,collection_id,published_at,record)
        values(${q(owner)},'daily-fixture-video','daily-fixture-source','fixture',${q(sourcePublished)},${j({ ...record, publishedAt: sourcePublished })});
       insert into public.admin_analysis_reviews(user_id,update_id,source_id,content_hash,kind,dedupe_key,source_snapshot,proposal,reason,provenance)
@@ -164,6 +166,7 @@ describe.skipIf(!available)('persisted daily briefings, disposable PostgreSQL', 
     expect(() => sql('set role anon;select*from public.daily_briefings;')).toThrow();
     expect(() => own(`update public.daily_briefings set snapshot='{}';`)).toThrow();
     expect(() => own(`select public.list_daily_briefing_candidates();`)).toThrow();
+    expect(() => own(`select public.read_owner_daily_briefing_schedule(${q(owner)});`)).toThrow();
   });
   it('deletes content while retaining the logical-day tombstone against resurrection', () => {
     const c = claim(); finish(c); const created = service(`select created_at::text from public.daily_briefings where id=${q(c.id)};`);
@@ -194,10 +197,12 @@ describe.skipIf(!available)('persisted daily briefings, disposable PostgreSQL', 
       values(${q(stranger)},clock_timestamp()-interval'3 days',clock_timestamp()-interval'3 days');`);
     const candidates = data('select public.list_daily_briefing_candidates();');
     expect(candidates.map((row: { readerId: string }) => row.readerId)).toEqual([owner]);
+    expect(data(`select public.read_owner_daily_briefing_schedule(${q(owner)});`)).toEqual({ enabled: true, lastLocalDate: null });
+    expect(data(`select public.read_owner_daily_briefing_schedule(${q(stranger)});`)).toBeNull();
     expect(data(`select public.claim_daily_briefing(s.reader_id,s.generation,w.updated_at,${q(day)},${q(cutoff)},${q(periodStart)})
       from public.daily_briefing_schedules s join public.reader_workspaces w on w.user_id=s.reader_id
       where s.reader_id=${q(stranger)};`)).toBeNull();
-    sql('update public.daily_briefing_control set pilot_starts_at=clock_timestamp();');
+    sql('update recap_internal.daily_briefing_pilot set starts_at=clock_timestamp();');
     expect(claim()).toBeNull();
     expect(service('select count(*) from public.daily_briefing_jobs;')).toBe('0');
   });

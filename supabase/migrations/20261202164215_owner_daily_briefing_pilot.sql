@@ -2,16 +2,31 @@
 -- pilot changes cannot move the daily recap enrollment to another reader.
 begin;
 
-alter table public.daily_briefing_control
-  add column pilot_reader_id text references public.reader_workspaces(user_id) on delete set null,
-  add column pilot_starts_at timestamptz;
+create table recap_internal.daily_briefing_pilot (
+  singleton boolean primary key default true check(singleton),
+  reader_id text not null references public.reader_workspaces(user_id) on delete cascade,
+  starts_at timestamptz not null default clock_timestamp()
+);
+alter table recap_internal.daily_briefing_pilot enable row level security;
+revoke all on recap_internal.daily_briefing_pilot from public,anon,authenticated,service_role;
+grant select on recap_internal.daily_briefing_pilot to service_role;
 
-update public.daily_briefing_control c
-set pilot_reader_id=h.reader_id, pilot_starts_at=clock_timestamp()
-from recap_internal.hourly_youtube_pilot h
+insert into recap_internal.daily_briefing_pilot(reader_id)
+select h.reader_id from recap_internal.hourly_youtube_pilot h
 join public.daily_briefing_schedules s on s.reader_id=h.reader_id and s.enabled
 join public.reader_collection_policies p on p.user_id=h.reader_id and p.enabled
-where c.id and c.enabled and h.singleton;
+where h.singleton and exists(select 1 from public.daily_briefing_control where id and enabled);
+
+create function public.read_owner_daily_briefing_schedule(p_reader_id text)
+returns jsonb language sql stable security invoker set search_path='' as $$
+  select jsonb_build_object('enabled',s.enabled and c.enabled,'lastLocalDate',s.last_local_date)
+  from recap_internal.daily_briefing_pilot p
+  join public.daily_briefing_schedules s on s.reader_id=p.reader_id
+  join public.daily_briefing_control c on c.id
+  where p.singleton and p.reader_id=p_reader_id;
+$$;
+revoke all on function public.read_owner_daily_briefing_schedule(text) from public,anon,authenticated,service_role;
+grant execute on function public.read_owner_daily_briefing_schedule(text) to service_role;
 
 -- Until an operator has verified an enrollment, the candidate list is empty.
 -- In particular, enabled collection policies and signups create no schedules.
@@ -24,14 +39,14 @@ begin
   end if;
   select jsonb_build_array(jsonb_build_object(
     'readerId',s.reader_id,'generation',s.generation,'workspaceRevision',w.updated_at,
-    'startsAt',greatest(s.starts_at,c.pilot_starts_at),'settingsChangedAt',s.settings_changed_at,
+    'startsAt',greatest(s.starts_at,p.starts_at),'settingsChangedAt',s.settings_changed_at,
     'lastCutoffAt',s.last_cutoff_at,'lastLocalDate',s.last_local_date,'settings',w.state->'settings'
   )) into result
-  from public.daily_briefing_control c
-  join public.daily_briefing_schedules s on s.reader_id=c.pilot_reader_id and s.enabled
+  from recap_internal.daily_briefing_pilot p
+  join public.daily_briefing_control c on c.id and c.enabled
+  join public.daily_briefing_schedules s on s.reader_id=p.reader_id and s.enabled
   join public.reader_workspaces w on w.user_id=s.reader_id
-  where c.id and c.enabled and c.pilot_starts_at is not null
-    and (p_after_reader is null or s.reader_id>p_after_reader);
+  where p.singleton and (p_after_reader is null or s.reader_id>p_after_reader);
   return coalesce(result,'[]');
 end;
 $$;
@@ -51,8 +66,9 @@ begin
  select*into w from public.reader_workspaces where user_id=p_reader_id for key share;
  select*into s from public.daily_briefing_schedules where reader_id=p_reader_id for update;
  if w.user_id is null or s.reader_id is null or not s.enabled or s.generation<>p_generation
-  or not exists(select 1 from public.daily_briefing_control
-    where id and enabled and pilot_reader_id=p_reader_id and p_cutoff_at>=pilot_starts_at)then return null;end if;
+  or not exists(select 1 from public.daily_briefing_control where id and enabled)
+  or not exists(select 1 from recap_internal.daily_briefing_pilot
+    where singleton and reader_id=p_reader_id and p_cutoff_at>=starts_at)then return null;end if;
  -- After an outage, preserve interrupted earlier days as failed snapshots
  -- before the latest cycle selects their unconsumed source findings.
  for stale in select old.*from public.daily_briefing_jobs old
