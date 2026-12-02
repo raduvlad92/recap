@@ -51,10 +51,12 @@ An exact-cited-only keyword policy could have avoided up to **539 of 619** non-s
 
 ## Migrations and readback
 
+Release order is #77, #76, then #78. Both #78 versions follow #76's `20261202164215` migration. The SQL bodies and reviewed SHA-256 values are unchanged. If #78 misses the December 2 21:00–22:30 UTC slot, the December 3 slot starts after the 07:00 UTC cutoff readback and ends before 18:30 UTC. Keep 18:30–20:15 UTC clear for the pilot.
+
 | Order | Migration | SHA-256 |
 | --- | --- | --- |
-| 1 | `20261202164132_admin_video_review_batches.sql` | `8725977ba9a4d6246861a0e319f4883e6f73d1f98801398b0d6f646f3ca0cb16` |
-| 2 | `20261202164133_expire_queued_hourly_cron_slots.sql` | `0b818e18a2301f57b3b22a063f64015053e80947ade627c37e6fec9835a99ba7` |
+| 1 | `20261202171335_admin_video_review_batches.sql` | `8725977ba9a4d6246861a0e319f4883e6f73d1f98801398b0d6f646f3ca0cb16` |
+| 2 | `20261202171336_expire_queued_hourly_cron_slots.sql` | `0b818e18a2301f57b3b22a063f64015053e80947ade627c37e6fec9835a99ba7` |
 
 The production preflight at 16:41 UTC ran inside `BEGIN READ ONLY` and returned `transaction_read_only=on`. The journal ended at `20261126034741`. All three review relations existed. The individual review RPC was service-role-only, and the batch RPC was absent. The HTTP retirement helper existed. The installed `begin_hosting_work` definition SHA-256 was `b117d70d05fd42c19da245ce3dfd44ced3616d9f5294852e21b20434f0007c89`. The serving release had 23 completed frames and zero queued overdue unleased hourly rows. The new retirement rule addresses future lost deliveries.
 

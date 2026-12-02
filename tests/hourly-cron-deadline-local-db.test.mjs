@@ -8,7 +8,7 @@ const pgBin = process.env.READER_TEST_PG_BIN || '/opt/homebrew/opt/postgresql@17
 const release = 'a'.repeat(40);
 const previous = '20261125030000_hourly_hosting_lease_recovery.sql';
 const httpExpiry = '20261125181000_expire_unleased_http_hosting_work.sql';
-const deadline = '20261202164133_expire_queued_hourly_cron_slots.sql';
+const deadline = '20261202171336_expire_queued_hourly_cron_slots.sql';
 const cronKey = (offset, epoch = 10) => `'cron:hourly-collection:${epoch}:' || (floor(extract(epoch from now()) / 300)::bigint + (${offset}))::text`;
 const claim = key => `public.begin_hosting_work(${key},'hourly-collection',10,'${release}')`;
 
