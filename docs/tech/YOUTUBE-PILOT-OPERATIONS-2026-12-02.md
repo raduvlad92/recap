@@ -111,6 +111,22 @@ COMMIT;
 
 </details>
 
+## December 2 19:00 UTC launch
+
+The read-only observation at 19:04:24 UTC confirmed the recurring row on active `c1d7578`, epoch 14. Genuine frame `cron:hourly-collection:14:5987460` ran from 19:00:53 to 19:01:39 UTC. All three source checks recorded partial coverage, zero imported rows and one $0.020 reservation each. At readback their application provider jobs were still marked running, with retrieval pending and funds held. No archive row was added in the launch slot and there were zero duplicate canonical video keys.
+
+Authenticated Apify GETs at 19:04:42 UTC matched the three exact runs and build `0.0.340`. They reported success and returned one nonempty SRT track for each listed video.
+
+| Channel | Exact run | Apify finish UTC | Provider-reported USD | Returned video IDs and archive match |
+| --- | --- | --- | ---: | --- |
+| TechLinked | `vQZBBbn1vCOmoUjfo` | 19:01:53.789 | 0.015900 | `x8bz5FTpo-Q` unseen. `5Ea2LyiryRY` and `MhZzeAMprK8` already captioned. |
+| ShortCircuit | `pdfZyPM8aNl6sHrUE` | 19:01:49.737 | 0.015900 | `rowcC_eAUyk`, `NlZjeaI-GaY` and `Q4omv56mTnY` already captioned. |
+| GamersNexus | `8JVpppZD9Rx5a9yHa` | 19:02:14.071 | 0.015900 | `qo9NYpDJkSo`, `6UtaGcy2Q2U` and `S_heizZNnrc` already captioned. |
+
+The retained RSS snapshot lists newer TechLinked upload `z2pKbYKWgDs` at December 1 23:30:52 UTC. It was absent from the returned result. The GamersNexus result for `6UtaGcy2Q2U` reported a date-only value, `2026-11-29`. The archive has the exact previously checked time, November 30 00:28:53 UTC. The serving collector requires an exact timestamp for every discovery row, so the 20:00 observation needs to check whether it reports `provider_date_unconfirmed`.
+
+The three Apify run receipts total **$0.05** ($0.047700). The application had settled none of that slot's receipts by 19:04. December ledger spend remained **$0.15 settled** ($0.145110860), with **$7.30 committed**, a $18 operating stop and a $20 hard cap. The readback spent **$0.00**.
+
 ## Scheduled acceptance and next release
 
 - December 2 at 19:00 UTC is the first recurring launch. Read its paired 20:00 UTC import, exact Apify receipts, new timed archives and canonical duplicate count before the next release.
