@@ -51,7 +51,7 @@ on:
 permissions:
   contents: read
 concurrency:
-  group: ${{ github.event_name == 'pull_request' && format('cloudflare-verify-{0}', github.ref) || 'therecap-hosting-production' }}
+  group: ${{ github.ref == 'refs/heads/main' && 'therecap-hosting-production' || format('cloudflare-verify-{0}', github.ref) }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 jobs:
   reader-and-review-browser:
