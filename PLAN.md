@@ -1,5 +1,7 @@
 # Tracked implementation and validation plan
 
+**2 December — Flow 4.** Require the selected quote to contain the subject, settled answer and material qualifications. Freeze a fresh saved-transcript cohort and run the capped development evaluation with the unchanged checker. Require at least 80% of slots kept, checker passes for every kept claim, and zero unsupported in a 20-claim review before asking the PM about the proof wave. [Evaluation and next step](docs/tech/VIDEO-DRAFT-GROUNDING-2026-12-02.md#offline-evaluation-2-december-2026)
+
 ## Tech feed recovery · 1 December
 
 The paged archive passed a production authenticated API check. Observe the 18:00 and 19:00 UTC pilot slots and record exact new source coverage and deduplication before recurring activation. Recover missing caption tracks under the existing budget controls. Re-estimate a ten-video analysis sample after collection and require enough headroom for the full next-call reservation before launching. Follow explicit content review before checking the reader takeaways and keywords. [Scope and production evidence](docs/tech/TECH-FEED-RECOVERY-2026-12-01.md)

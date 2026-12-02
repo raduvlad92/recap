@@ -1,5 +1,7 @@
 # Current status
 
+**2 December — Flow 4 offline grounding evaluation.** Of 30 planned slots, 26 takeaways passed structural checks. Four of 20 spot-checked takeaways had source-support gaps. The original three checker rejections replayed and the new candidates await independent verdicts. Exact citation held for all 150 local keyword candidates. New spend was $0.00. The proof wave remains held. [Evidence](docs/tech/VIDEO-DRAFT-GROUNDING-2026-12-02.md#offline-evaluation-2-december-2026)
+
 ## Current production checkpoint · 1 December
 
 The Tech archive pagination fix is live. An authenticated API check read 635 unique rows in 27 pages and found both recovered TechLinked videos on page one. The collection and analysis Worker release is active after a checked checkpoint continuation. The one-day pilot is enabled for TechLinked, ShortCircuit and GamersNexus. Scheduled yield, four missing caption tracks, broader caption completeness and visible takeaways and keywords remain open. The ten-video analysis estimate exceeds the $0.75 proof cap. [Production evidence](docs/tech/TECH-FEED-RECOVERY-2026-12-01.md#production-follow-through)
