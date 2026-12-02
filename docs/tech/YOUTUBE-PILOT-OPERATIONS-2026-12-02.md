@@ -1,0 +1,118 @@
+# Recurring YouTube pilot operations · December 2, 2026
+
+## Release and activation
+
+[PR #77](https://github.com/raduvlad92/recap/pull/77) merged as `c1d7578269e3a2eec75ad8e307ec6c413d87e310`. The branch verification passed at `813aa760149296d4499887a4d1dfae44d184b206`. The push did not start a matching run in the ten-minute observation window. The single authorized main dispatch started at 17:20:58 UTC and passed. GitHub recorded checkpoint `143649101629` complete at 17:32:28 UTC, with no pending step or error. Public health served the expected release in active mode. The database independently matched unpaused epoch 14 and the completed revision, with zero queued or running work. [Branch verification](https://github.com/raduvlad92/recap/actions/runs/46931133378) · [Main deployment](https://github.com/raduvlad92/recap/actions/runs/46932945657)
+
+| Setting | Before activation | After activation |
+| --- | --- | --- |
+| Pilot `recurring` | `false` | `true` |
+| Pilot release and epoch | `5487caa36ac5b3ef63916a42e5a5b31a06c03703`, 13 | `c1d7578269e3a2eec75ad8e307ec6c413d87e310`, 14 |
+| Serving revision | `c7bf70c7-ba57-4229-9ec8-1b893be8cce6` | `0354e418-268f-4048-aac6-a7713e2e1c67` |
+| Proof day retained | December 1 UTC | December 1 UTC |
+| Pilot channels | TechLinked, ShortCircuit, GamersNexus | TechLinked, ShortCircuit, GamersNexus |
+| Reader daily and lifetime ceilings | $0.20 and $3.50 | $0.20 and $3.50 |
+| Shared stop and cap | $18.00 and $20.00 | $18.00 and $20.00 |
+| Pilot envelope | $2.50 held | Same $2.50 envelope and two settled children |
+
+The guarded activation committed at 17:33:14 UTC. An independent read at 17:33:32 UTC confirmed the recurring row on the serving epoch, active processing and zero December 2 pilot reservations. December provider spend was **$0.15 settled** ($0.145110860) with **$7.30 committed** ($7.295638051) and no refusal. The deployment and configuration change incurred **$0.00** in Apify or OpenRouter charges.
+
+## Applied transaction
+
+The stored reader identity and envelope are resolved by the guarded singleton. The transaction preserves the existing ledger and changes only the checked hosting revision and pilot scope.
+
+<details>
+<summary>Exact SQL applied to activate recurring collection</summary>
+
+```sql
+BEGIN;
+SET LOCAL lock_timeout='3s';
+SET LOCAL statement_timeout='10s';
+DO $activate$
+DECLARE
+  c public.hosting_runtime_control;
+  s recap_internal.hourly_youtube_pilot;
+  expected_release text := 'c1d7578269e3a2eec75ad8e307ec6c413d87e310';
+  expected_epoch bigint := 14;
+  expected_revision uuid := 'c7bf70c7-ba57-4229-9ec8-1b893be8cce6';
+  pause_revision uuid := 'c37a0646-aeb6-48cf-a0f9-bc58ac97b366';
+  resume_revision uuid := '0354e418-268f-4048-aac6-a7713e2e1c67';
+  expected_previous_release text := '5487caa36ac5b3ef63916a42e5a5b31a06c03703';
+  expected_previous_epoch bigint := 13;
+  expected_previous_recurring boolean := false;
+  reviewed_channels text[] := ARRAY['UCdBK94H6oZT2Q7l0-b0xmMg','UCeeFfhMcJa1kjtfZAGskOCA','UChIs72whgZI9w6d6FhwGGHA'];
+  monthly jsonb;
+BEGIN
+  SELECT * INTO STRICT c FROM public.hosting_runtime_control WHERE singleton FOR UPDATE;
+  SELECT * INTO STRICT s FROM recap_internal.hourly_youtube_pilot WHERE singleton;
+  IF c.owner <> 'cloudflare' OR c.paused OR NOT c.old_host_fenced
+    OR (c.release, c.epoch, c.release_revision) IS DISTINCT FROM (expected_release,expected_epoch,expected_revision)
+    OR (s.release,s.epoch,s.recurring,s.proof_day,s.channel_ids) IS DISTINCT FROM
+         (expected_previous_release,expected_previous_epoch,expected_previous_recurring,DATE '2026-12-01',reviewed_channels)
+    OR EXISTS(SELECT 1 FROM public.hosting_work WHERE state IN ('queued','running'))
+    OR EXISTS(SELECT 1 FROM public.reader_collection_provider_jobs WHERE state IN ('launch_claimed','running'))
+    THEN RAISE EXCEPTION 'Serving control or exact pilot before image changed'; END IF;
+  monthly := public.read_monthly_provider_budget();
+  IF (monthly->>'limitUsd')::numeric IS DISTINCT FROM 20
+    OR (monthly->>'operatingLimitUsd')::numeric IS DISTINCT FROM 18
+    OR (monthly->>'paused')::boolean IS DISTINCT FROM false
+    OR NOT EXISTS(SELECT 1 FROM public.collection_budget_reservations r
+      WHERE r.id=s.envelope_id AND r.request_key='hourly.youtube-tech-pilot.v1'
+      AND r.kind='envelope' AND r.state='held' AND r.maximum_usd=2.50)
+    THEN RAISE EXCEPTION 'Checked provider capacity is unavailable'; END IF;
+  PERFORM public.quiesce_hosting_release_checked(c.epoch,c.release,c.release_revision,pause_revision);
+  PERFORM public.restore_hourly_youtube_pilot_checked(c.epoch,c.release,pause_revision,resume_revision,s.reader_id,reviewed_channels,true,s.proof_day);
+  IF NOT EXISTS(SELECT 1 FROM public.hosting_runtime_control
+    WHERE singleton AND NOT paused AND release_revision=resume_revision AND release=expected_release AND epoch=expected_epoch)
+    OR NOT EXISTS(SELECT 1 FROM recap_internal.hourly_youtube_pilot p
+    WHERE p.singleton AND p.recurring AND p.envelope_id=s.envelope_id AND p.proof_day=s.proof_day
+    AND p.channel_ids=reviewed_channels AND p.reader_id=s.reader_id AND p.release=expected_release AND p.epoch=expected_epoch)
+    THEN RAISE EXCEPTION 'Recurring scope or serving control did not match'; END IF;
+END
+$activate$;
+SELECT now() as_of,public.read_hosting_release_status() hosting,public.read_hourly_youtube_pilot()-'readerId' as pilot,public.read_monthly_provider_budget() budget; COMMIT;
+```
+
+</details>
+
+## Tested revert
+
+Disposable PostgreSQL 17 passed the exact activation and revert. The production rollback rehearsal verified the same activation, observed `recurring=true`, then reverted one row and observed `recurring=false` before rolling the transaction back. The next production transaction found the original before image and committed activation. The revert leaves the pilot attached to the serving release with its expired proof day, so only existing work can be reconciled. It requires the exact recorded live revision and a drained queue. A later serving revision requires a fresh scoped statement.
+
+<details>
+<summary>Exact SQL tested to stop recurring admissions on this revision</summary>
+
+```sql
+BEGIN;
+SET LOCAL lock_timeout='3s';
+SET LOCAL statement_timeout='10s';
+DO $revert$
+DECLARE
+  c public.hosting_runtime_control;
+  affected int;
+BEGIN
+  SELECT * INTO STRICT c FROM public.hosting_runtime_control WHERE singleton FOR UPDATE;
+  IF c.owner <> 'cloudflare' OR c.paused OR NOT c.old_host_fenced
+    OR (c.release,c.epoch,c.release_revision) IS DISTINCT FROM
+         ('c1d7578269e3a2eec75ad8e307ec6c413d87e310'::text,14::bigint,'0354e418-268f-4048-aac6-a7713e2e1c67'::uuid)
+    OR EXISTS(SELECT 1 FROM public.hosting_work WHERE state IN ('queued','running'))
+    OR EXISTS(SELECT 1 FROM public.reader_collection_provider_jobs WHERE state IN ('launch_claimed','running'))
+    THEN RAISE EXCEPTION 'Serving control or active work prevents pilot revert'; END IF;
+  UPDATE recap_internal.hourly_youtube_pilot
+  SET recurring=false
+  WHERE singleton AND recurring AND proof_day=DATE '2026-12-01' AND release=c.release AND epoch=c.epoch
+    AND channel_ids=ARRAY['UCdBK94H6oZT2Q7l0-b0xmMg','UCeeFfhMcJa1kjtfZAGskOCA','UChIs72whgZI9w6d6FhwGGHA'];
+  GET DIAGNOSTICS affected=ROW_COUNT;
+  IF affected<>1 THEN RAISE EXCEPTION 'Exact recurring pilot is not available to revert'; END IF;
+END
+$revert$;
+COMMIT;
+```
+
+</details>
+
+## Scheduled acceptance and next release
+
+- December 2 at 19:00 UTC is the first recurring launch. Read its paired 20:00 UTC import, exact Apify receipts, new timed archives and canonical duplicate count before the next release.
+- After [PR #76](https://github.com/raduvlad92/recap/pull/76) is active, reattach the same recurring scope to its serving epoch. The next daily launch is December 3 at 19:00 UTC. Repeat checked reattachment after [PR #78](https://github.com/raduvlad92/recap/pull/78) when the PM schedules it.
+- After the Flow 4 generation fix, make checked release restoration carry an already-active recurring scope forward across epochs. Flow 9's 72-hour observation requires collection to survive a release without an operator step.
