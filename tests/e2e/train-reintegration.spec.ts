@@ -41,7 +41,7 @@ test('previews a pasted channel and drills down from studio to person to channel
   const menu = page.getByRole('button', { name: 'Open your sources' });
   if (page.viewportSize()!.width < 700) {
     await menu.click();
-    await expectNoOverflow(page, '[role="dialog"]');
+    await expectNoOverflow(page, 'dialog');
     await page.keyboard.press('Escape');
     await expect(menu).toBeFocused();
     await menu.click();
@@ -49,7 +49,7 @@ test('previews a pasted channel and drills down from studio to person to channel
   await page.getByRole('button', { name: /Fixture Studio/ }).first().click();
   await expect(page.getByRole('heading', { name: 'Fixture Studio' })).toBeVisible();
   await page.getByRole('button', { name: 'Source coverage' }).click();
-  let dialog = page.getByRole('dialog');
+  const dialog = page.getByRole('dialog');
   await expect(dialog.getByRole('heading', { name: 'Studio Show' })).toBeVisible();
   await expect(dialog.getByRole('heading', { name: 'Person Show' })).toBeVisible();
   await expectNoOverflow(page, '.source-coverage-row');
@@ -69,7 +69,7 @@ test('previews a pasted channel and drills down from studio to person to channel
   const url = dialog.getByRole('textbox', { name: /Paste a public creator/ });
   await url.fill('https://youtube.com/@ExampleFixture');
   await url.press('Enter');
-  await expect(dialog.getByText('https://www.youtube.com/@ExampleFixture')).toBeVisible();
+  await expect(dialog.getByText('https://youtube.com/@ExampleFixture', { exact: true })).toBeVisible();
   await expect(dialog.getByText(/Source not saved/)).toBeVisible();
   await expect(dialog.getByRole('button', { name: 'Add source', exact: true })).toBeVisible();
   await url.press('Enter');
@@ -105,6 +105,7 @@ test('clears a scoped fixture day with a keyword batch and an individual recap',
     expect(request.headers().authorization).toBe('Bearer fixture-only');
     const params = new URL(request.url()).searchParams;
     if (request.method() === 'GET') {
+      if (params.get('section') === 'access') return route.fulfill({ json: {} });
       if (params.get('section') === 'review') {
         expect(params.get('id')).toBe(recap.id);
         return route.fulfill({ json: { review: recap } });

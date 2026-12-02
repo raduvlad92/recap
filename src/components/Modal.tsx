@@ -8,9 +8,13 @@ export function Modal({ title, children, onClose, wide = false }: { title: strin
   const headingId = useId();
   const headingRef = useRef<HTMLHeadingElement>(null);
   useEffect(() => {
+    const dialog = ref.current;
     const opener = document.activeElement as HTMLElement | null;
-    ref.current?.showModal();
-    return () => { opener?.focus(); };
+    dialog?.showModal();
+    return () => {
+      dialog?.close();
+      opener?.focus();
+    };
   }, []);
   useEffect(() => { headingRef.current?.focus(); }, [title]);
   return <dialog className={`modal ${wide ? 'modal-wide' : ''}`} ref={ref} onCancel={(event) => { event.preventDefault(); onClose(); }} onClick={(event) => {
