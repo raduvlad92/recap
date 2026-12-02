@@ -1,9 +1,5 @@
 # Decisions and interview
 
-## 2 December 2026 — Flow 4 proof admission
-
-The PM approved up to $1.00 for development evaluation inside the existing month cap and $18.00 operating stop. The separate wave of up to $0.75 requires at least 80% claim retention, an independent pass for every kept claim, zero unsupported in a 20-claim spot check, and PM confirmation after those gates pass. The local evaluation left the wave held. [Evaluation](tech/VIDEO-DRAFT-GROUNDING-2026-12-02.md#offline-evaluation-2-december-2026)
-
 ## 1 December 2026 — repair the Tech feed
 
 The founder authorized recovering the archive, newer videos, caption coverage, takeaways and keywords after reviewing the live diagnosis. Use the existing provider budget and explicit content review. [Recovery scope and evidence](tech/TECH-FEED-RECOVERY-2026-12-01.md)

@@ -288,6 +288,17 @@ describe('automatic video analysis without paid calls', () => {
   expect(result.proposals?.[0].label).toBe(names.at(-1));
   expect(result.proposals?.every(proposal => names.includes(proposal.label))).toBe(true);
  });
+ it('keeps only keyword labels literally present in their own original citation', async () => {
+  const source = claim('Alderbox partnered with Nova\nPay for a demo.', 'keywords');
+  const result = await generateAutomaticContent(source, async input => {
+   wire(input);
+   if (input.request.role === 'extractor') return settled({ names: ['Alderbox', 'Nova Pay'], uncertainNames: [] });
+   const { candidates } = JSON.parse(input.request.prompt.slice(input.request.prompt.lastIndexOf('\n') + 1));
+   expect(candidates.map(({ name }: { name: string }) => name)).toEqual(expect.arrayContaining(['Alderbox', 'Nova Pay']));
+   return settled({ readComplete: true, verdicts: candidates.map(({ candidateIndex }: { candidateIndex: number }) => [candidateIndex, 0, 0]), missingNames: [] });
+  });
+  expect(result.proposals?.map(({ label }) => label)).toEqual(['Alderbox']);
+ });
 });
 
 const retainedDirectory = process.env.THERECAP_RETAINED_FIXTURES;

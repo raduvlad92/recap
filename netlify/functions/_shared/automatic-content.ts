@@ -530,12 +530,11 @@ export async function generateAutomaticContent(claim:AutomaticContentClaim,call:
  if(video){
   const supported=(rows:unknown)=>Array.isArray(rows)?rows.filter(row=>{
    if(!object(row)||typeof row.label!=='string'||typeof row.evidenceQuote!=='string'||typeof row.start!=='number'||typeof row.end!=='number'
-    ||claim.record.content!.slice(row.start,row.end)!==row.evidenceQuote)return false;
+    ||row.label!==row.evidenceQuote||claim.record.content!.slice(row.start,row.end)!==row.evidenceQuote)return false;
    const quote=row.evidenceQuote;
    return !claim.record.contentProvenance||claim.record.contentProvenance.parts.some(part=>part.kind!=='translation'&&part.text.includes(quote));
   }):[];
-  const normalizedSource=claim.record.content.replace(/\s+/gu,' ');
-  const ranked=(rows:unknown)=>supported(rows).filter(row=>typeof row.label==='string'&&normalizedSource.includes(row.label)).sort((a,b)=>b.occurrenceCount-a.occurrenceCount||a.start-b.start);
+  const ranked=(rows:unknown)=>supported(rows).sort((a,b)=>b.occurrenceCount-a.occurrenceCount||a.start-b.start);
   const proposals=[...ranked(output.evidence.accepted),...ranked(output.pending)].slice(0,15).map(row=>({
    label:row.label,kind:legacyKind(row.kind),
    reason:(row.disposition==='accepted'?'The AI checker accepted this literal mention. Your approval is required.':'The AI checker was uncertain about this literal mention. Verify its naming role.'),

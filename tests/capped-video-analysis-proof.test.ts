@@ -39,7 +39,8 @@ describe('capped video proof operator with no network', () => {
 
   it('uses the ordinary review-only finish and returns the durable closed receipt', async () => {
     const f = fixture(), settled = (value: unknown) => ({ value, actualUsd: .01, observedUsd: .01, providerId: 'fixture' });
-    f.call.mockResolvedValueOnce(settled({ readComplete: true, highlights: [{ text: transcript, evidenceQuote: transcript }] }))
+    f.call.mockResolvedValueOnce(settled({ readComplete: true, spans: [transcript] }))
+      .mockResolvedValueOnce(settled({ readComplete: true, highlights: [{ spanIndex: 0, text: transcript }] }))
       .mockImplementationOnce(async input => {
         const { findings: [finding] } = JSON.parse(input.request.prompt);
         return settled({ sourceHash: hash, readComplete: true, verdicts: [
@@ -50,8 +51,9 @@ describe('capped video proof operator with no network', () => {
       });
     f.rpc.mockResolvedValueOnce({ data: { state: 'review', reviewCount: 1 }, error: null })
       .mockResolvedValueOnce({ data: { claimed: false, reason: 'video_proof_complete' }, error: null })
-      .mockResolvedValueOnce({ data: { ...starting, committedUsd: .02, closedAt: '2026-11-26T01:02:00Z' }, error: null });
-    expect(await f.execute()).toMatchObject({ stop: 'video_proof_complete', receipt: { committedUsd: .02 } });
+      .mockResolvedValueOnce({ data: { ...starting, committedUsd: .03, closedAt: '2026-11-26T01:02:00Z' }, error: null });
+    expect(await f.execute()).toMatchObject({ stop: 'video_proof_complete', receipt: { committedUsd: .03 } });
+    expect(f.call).toHaveBeenCalledTimes(3);
     expect(f.rpc.mock.calls.map(([name]) => name)).toEqual([
       'read_video_analysis_proof', 'claim_video_analysis_proof_task', 'finish_automatic_content_task',
       'claim_video_analysis_proof_task', 'close_video_analysis_proof',

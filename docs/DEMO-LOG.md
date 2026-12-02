@@ -1,9 +1,5 @@
 # Demo and evidence log
 
-## 2 December 2026 · Flow 4 offline grounding evaluation
-
-Replayed three settled checker rejections and assessed selected spans from ten saved transcripts. Twenty-six of 30 slots yielded structurally valid takeaways, and four of 20 spot-checked takeaways lacked sufficient source support. The local keyword check kept all 150 proposals. No fresh model call, production write or proof wave occurred. [Evidence](tech/VIDEO-DRAFT-GROUNDING-2026-12-02.md#offline-evaluation-2-december-2026)
-
 ## 1 December 2026 · Tech feed recovery
 
 Production authenticated API verification loaded all 635 private archive rows in 27 pages. The two recovered captioned TechLinked videos appeared on the first page. The five scoped collection and analysis migrations matched their saved journal bytes. The recovered Worker deployment and the three-channel one-day pilot both read back active. Scheduled source yield and visible analysis remain pending. [Evidence](tech/TECH-FEED-RECOVERY-2026-12-01.md)
