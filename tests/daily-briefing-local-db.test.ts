@@ -1,6 +1,7 @@
 import { execFile, execFileSync } from 'node:child_process';
 import { mkdtempSync, mkdirSync, readFileSync, readdirSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { createHash } from 'node:crypto';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { composeDailyBriefing } from '../netlify/functions/_shared/daily-briefing';
@@ -8,6 +9,7 @@ const available = ['initdb', 'pg_ctl', 'psql'].every(bin => { try { execFileSync
 const q = (s: string) => "'" + s.replaceAll("'", "''") + "'", j = (v: unknown) => q(JSON.stringify(v)) + '::jsonb';
 const owner = 'daily-fixture-owner', stranger = 'daily-fixture-other';
 const continuityMigration = '20261031013730_daily_briefing_continuity.sql';
+const ownerPilotMigration = '20261202164215_owner_daily_briefing_pilot.sql';
 const content = 'The AeroBox device uses less power in the reported test. This is a bounded fixture and not a real source.';
 const hash = createHash('sha256').update(content).digest('hex');
 const finding = { text: 'The AeroBox device uses less power in the reported test.', evidenceQuote: 'The AeroBox device uses less power in the reported test.' };
@@ -33,6 +35,29 @@ describe.skipIf(!available)('persisted daily briefings, disposable PostgreSQL', 
     sql(`create role anon;create role authenticated;create role service_role bypassrls;create schema auth;create function auth.jwt()returns jsonb language sql stable as $$select coalesce(nullif(current_setting('request.jwt.claims',true),''),'{}')::jsonb;$$;grant usage on schema public,auth to anon,authenticated,service_role;alter default privileges in schema public grant all on tables to service_role;`);
     const dir = new URL('../supabase/migrations/', import.meta.url);
     for (const name of readdirSync(dir).filter(x => x.endsWith('.sql') && (x <= '20261031002813_daily_briefings.sql' || x === continuityMigration)).sort()) sql(readFileSync(new URL(name, dir), 'utf8'));
+    // Fixture for the already installed, private collection pilot identity.
+    sql(`create schema if not exists recap_internal;
+      grant usage on schema recap_internal to service_role;
+      create table recap_internal.hourly_youtube_pilot(singleton boolean primary key, reader_id text not null);
+      insert into public.reader_workspaces(user_id,state) values(${q(owner)},${j(workspace)});
+      insert into public.daily_briefing_schedules(reader_id) values(${q(owner)});
+      insert into public.reader_collection_policies(user_id,enabled) values(${q(owner)},true);
+      insert into recap_internal.hourly_youtube_pilot values(true,${q(owner)});
+      update public.daily_briefing_control set enabled=true;`);
+    const pilotMigration = new URL(ownerPilotMigration, dir);
+    const pilotSource = readFileSync(pilotMigration, 'utf8');
+    const pilotDigest = createHash('sha256').update(pilotSource).digest('hex');
+    const prepareMigration = fileURLToPath(new URL('../scripts/prepare-reviewed-release-migration.mjs', import.meta.url));
+    const journaled = execFileSync(process.execPath, [prepareMigration, fileURLToPath(pilotMigration), pilotDigest], { encoding: 'utf8' });
+    sql(`create schema supabase_migrations;
+      create table supabase_migrations.schema_migrations(version text primary key,name text,statements text[]);`);
+    sql(journaled.replace(/\ncommit;\s*$/u, '\nrollback;\n'));
+    expect(sql(`select to_regclass('recap_internal.daily_briefing_pilot') is null
+      and not exists(select 1 from supabase_migrations.schema_migrations);`)).toBe('t');
+    sql(journaled);
+    expect(sql(`select encode(sha256(convert_to(statements[1],'UTF8')),'hex')
+      from supabase_migrations.schema_migrations where version='20261202164215';`)).toBe(pilotDigest);
+    expect(candidate()).toMatchObject({ readerId: owner });
     cutoff = sql(`select to_char(clock_timestamp()at time zone'UTC','YYYY-MM-DD"T"HH24:MI:SS.US"Z"');`);
     periodStart = new Date(Date.parse(cutoff) - 86400000).toISOString(); day = cutoff.slice(0, 10); sourcePublished = new Date(Date.parse(cutoff) - 3600000).toISOString();
   }, 40000);
@@ -45,6 +70,7 @@ describe.skipIf(!available)('persisted daily briefings, disposable PostgreSQL', 
       insert into public.reader_workspaces(user_id,state)values(${q(owner)},${j(workspace)}),(${q(stranger)},${j(workspace)});
       insert into public.reader_collection_policies(user_id,enabled)values(${q(owner)},true);
       insert into public.daily_briefing_schedules(reader_id,starts_at,settings_changed_at)values(${q(owner)},clock_timestamp()-interval'3 days',clock_timestamp()-interval'3 days');
+      insert into recap_internal.daily_briefing_pilot(reader_id,starts_at) values(${q(owner)},clock_timestamp()-interval'3 days');
       insert into public.reader_source_updates(user_id,id,source_id,collection_id,published_at,record)
        values(${q(owner)},'daily-fixture-video','daily-fixture-source','fixture',${q(sourcePublished)},${j({ ...record, publishedAt: sourcePublished })});
       insert into public.admin_analysis_reviews(user_id,update_id,source_id,content_hash,kind,dedupe_key,source_snapshot,proposal,reason,provenance)
@@ -121,6 +147,46 @@ describe.skipIf(!available)('persisted daily briefings, disposable PostgreSQL', 
     expect(service('select count(*)from public.daily_briefing_consumed_findings;')).toBe('1');
     expect(data(`select snapshot from public.daily_briefings where id=${q(early.id)};`)).toEqual(saved);
   });
+  it.each([
+    { floor: '72-hour lookback', switchOnHours: 120, excludedHours: 73, includedHours: 71 },
+    { floor: 'switch-on cutoff', switchOnHours: 48, excludedHours: 49, includedHours: 47 },
+  ])('uses the $floor after a three-week gap', ({ switchOnHours, excludedHours, includedHours }) => {
+    const hoursBeforeCutoff = (hours: number) => new Date(Date.parse(cutoff) - hours * 3600000).toISOString();
+    const previousCutoff = hoursBeforeCutoff(21 * 24);
+    sql(`update recap_internal.daily_briefing_pilot set starts_at=${q(hoursBeforeCutoff(switchOnHours))};
+      update public.daily_briefing_schedules set last_cutoff_at=${q(previousCutoff)},last_local_date=${q(previousCutoff.slice(0, 10))};
+      insert into public.daily_briefings(reader_id,local_date,period_start,cutoff_at,status,snapshot,workspace_revision,generation)
+      select s.reader_id,s.last_local_date,s.last_cutoff_at-interval '24 hours',s.last_cutoff_at,
+        'awaiting_review','{"version":1,"topics":[],"allUpdates":[],"coverage":{}}',w.updated_at,s.generation
+      from public.daily_briefing_schedules s join public.reader_workspaces w on w.user_id=s.reader_id;`);
+
+    for (const [id, hours] of [['old-backlog', 20 * 24], ['before-floor', excludedHours], ['recent-late', includedHours]] as const) {
+      const publishedAt = hoursBeforeCutoff(hours), source = { ...record, id, publishedAt };
+      sql(`insert into public.reader_source_updates(user_id,id,source_id,collection_id,published_at,record)
+        values(${q(owner)},${q(id)},'daily-fixture-source','fixture',${q(publishedAt)},${j(source)});
+        insert into public.admin_analysis_reviews(user_id,update_id,source_id,content_hash,kind,dedupe_key,source_snapshot,proposal,reason,provenance)
+        values(${q(owner)},${q(id)},'daily-fixture-source',${q(hash)},'recap',${q(id)},${j(source)},${j({ highlights: [finding] })},'Disposable gap fixture','{}');
+        select public.admin_decide_analysis_review(id,updated_at,'disposable-fixture-admin','approve',null)
+        from public.admin_analysis_reviews where dedupe_key=${q(id)};`);
+    }
+
+    const archive = () => service('select jsonb_agg(record order by id)::text from public.reader_source_updates;');
+    const history = () => service(`select to_jsonb(b)::text from public.daily_briefings b where cutoff_at=${q(previousCutoff)};`);
+    const archiveBefore = archive(), historyBefore = history();
+    cutoff = sql(`select to_char(clock_timestamp()at time zone'UTC','YYYY-MM-DD"T"HH24:MI:SS.US"Z"');`);
+    periodStart = hoursBeforeCutoff(24); day = cutoff.slice(0, 10);
+    const claimed = claim(), result = composeDailyBriefing(claimed.input);
+    expect(result.snapshot.allUpdates.map(update => [update.updateId, update.lateArrival])).toEqual([
+      ['daily-fixture-video', false], ['recent-late', true],
+    ]);
+    expect(result.snapshot.topics.flatMap(topic => topic.points.flatMap(point => point.citations.map(citation => citation.updateId)))).toEqual([
+      'daily-fixture-video', 'recent-late',
+    ]);
+    expect(result.snapshot.coverage).toMatchObject({ availableUpdates: 2, includedUpdates: 2, omittedUpdates: 0 });
+    expect(finish(claimed, result)).toBe(claimed.id);
+    expect(archive()).toBe(archiveBefore);
+    expect(history()).toBe(historyBefore);
+  });
   it.each([{outcome:'completed',state:'unknown',reason:'empty_or_unusable_response'}, {outcome:'failed',state:'failed',reason:'provider_failed'}])('reads real $outcome social-job coverage without a state-variable conflict', ({outcome,state,reason}) => {
     const socialSource={id:'daily-fixture-x',name:'Fixture X source',platform:'X',url:'https://x.com/dailyfixture',status:'ready'};
     sql(`update public.reader_workspaces set state=${j({...workspace,followedSourceIds:[...workspace.followedSourceIds,socialSource.id],customSources:[...workspace.customSources,socialSource]})} where user_id=${q(owner)};
@@ -140,7 +206,8 @@ describe.skipIf(!available)('persisted daily briefings, disposable PostgreSQL', 
   it('keeps saved wording immutable and stores failure as unpublished, never quiet', () => {
     const c = claim(); service(`select public.fail_daily_briefing(${q(c.id)},${q(c.leaseToken)},'daily_source_changed');`);
     const b = data(`select to_jsonb(b)from public.daily_briefings b where id=${q(c.id)};`);
-    expect(b.status).toBe('awaiting_review'); expect(b.published_at).toBeNull(); expect(b.snapshot.topics).toEqual([]);
+    expect(b.status).toBe('failed'); expect(b.published_at).toBeNull(); expect(b.snapshot.topics).toEqual([]);
+    expect(b.snapshot.coverage.pendingReviewUpdates).toBe(0);
     expect(() => service(`update public.daily_briefings set snapshot=jsonb_set(snapshot,'{notice}','"A silent rewrite"')where id=${q(c.id)};`)).toThrow();
   });
   it('rechecks source changes and approval withdrawal before publication', () => {
@@ -152,6 +219,7 @@ describe.skipIf(!available)('persisted daily briefings, disposable PostgreSQL', 
     expect(() => sql('set role anon;select*from public.daily_briefings;')).toThrow();
     expect(() => own(`update public.daily_briefings set snapshot='{}';`)).toThrow();
     expect(() => own(`select public.list_daily_briefing_candidates();`)).toThrow();
+    expect(() => own(`select public.read_owner_daily_briefing_schedule(${q(owner)});`)).toThrow();
   });
   it('deletes content while retaining the logical-day tombstone against resurrection', () => {
     const c = claim(); finish(c); const created = service(`select created_at::text from public.daily_briefings where id=${q(c.id)};`);
@@ -175,6 +243,21 @@ describe.skipIf(!available)('persisted daily briefings, disposable PostgreSQL', 
   it('pauses claims under the independent global control without altering collection or model gates', () => {
     sql('update public.daily_briefing_control set enabled=false;'); expect(data('select public.list_daily_briefing_candidates();')).toEqual([]);
     expect(service('select enabled from public.reader_collection_policies;')).toBe('t');
+  });
+  it('only admits the enrolled reader and refuses a cutoff before enrollment', () => {
+    sql(`insert into public.reader_collection_policies(user_id,enabled) values(${q(stranger)},true);
+      insert into public.daily_briefing_schedules(reader_id,starts_at,settings_changed_at)
+      values(${q(stranger)},clock_timestamp()-interval'3 days',clock_timestamp()-interval'3 days');`);
+    const candidates = data('select public.list_daily_briefing_candidates();');
+    expect(candidates.map((row: { readerId: string }) => row.readerId)).toEqual([owner]);
+    expect(data(`select public.read_owner_daily_briefing_schedule(${q(owner)});`)).toEqual({ enabled: true, lastLocalDate: null });
+    expect(data(`select public.read_owner_daily_briefing_schedule(${q(stranger)});`)).toBeNull();
+    expect(data(`select public.claim_daily_briefing(s.reader_id,s.generation,w.updated_at,${q(day)},${q(cutoff)},${q(periodStart)})
+      from public.daily_briefing_schedules s join public.reader_workspaces w on w.user_id=s.reader_id
+      where s.reader_id=${q(stranger)};`)).toBeNull();
+    sql('update recap_internal.daily_briefing_pilot set starts_at=clock_timestamp();');
+    expect(claim()).toBeNull();
+    expect(service('select count(*) from public.daily_briefing_jobs;')).toBe('0');
   });
   it('serializes two simultaneous claims without duplicate reservations or outputs', async () => {
     const c = candidate(), query = `set role service_role;select public.claim_daily_briefing(${q(owner)},${q(c.generation)},${q(c.workspaceRevision)},${q(day)},${q(cutoff)},${q(periodStart)});`;

@@ -109,7 +109,9 @@ export class ReleasePlatform {
   async preflight(plan, artifact) {
     checkedArtifact(this.root); await this.assertSource(plan, artifact);
     const snapshot = await this.snapshot(artifact);
-    for (const kind of ['jobs', 'web']) requireState(snapshot.workers[kind].version === plan.priorVersions[kind] && snapshot.workers[kind].mode === 'active' && snapshot.workers[kind].release === plan.expected.release && snapshot.workers[kind].bindingsHash === plan.bindings[kind] && executionFlags.every(flag => snapshot.workers[kind].flags[flag] === plan.policy[flag]), 'release_worker_drift');
+    const priorPolicy = { ...plan.policy,
+      DAILY_BRIEFING_ENABLED: plan.priorDailyBriefing ?? plan.policy.DAILY_BRIEFING_ENABLED };
+    for (const kind of ['jobs', 'web']) requireState(snapshot.workers[kind].version === plan.priorVersions[kind] && snapshot.workers[kind].mode === 'active' && snapshot.workers[kind].release === plan.expected.release && snapshot.workers[kind].bindingsHash === plan.bindings[kind] && executionFlags.every(flag => snapshot.workers[kind].flags[flag] === priorPolicy[flag]), 'release_worker_drift');
   }
   async assertVersion(kind, version, artifact, policy, mode, bindingsHashExpected) {
     requireState(uuid(version), 'invalid_uploaded_version');
