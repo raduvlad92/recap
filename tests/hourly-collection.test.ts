@@ -336,7 +336,11 @@ describe('provider-only collection and separate metadata repair', () => {
    telemetry: { ledgerId: claim.checkId, providerRunId: 'Discovery12345', cost: .008 } });
   const run = createHourlyCollector({ ...t.deps, env: key => key === 'SOURCE_COLLECTION_POLICY' ? 'youtube-provider-only-v1' : envValues[key] });
   await run();
-  expect(t.store.reserve).toHaveBeenCalledWith(expect.anything(), 'youtube-discovery:' + channelId + ':2026-10-23', expect.anything(), .02, '2026-10-23');
+  const targets = [{videoId,publishedAt:update.publishedAt}];
+  expect(t.store.reserve).toHaveBeenCalledWith(expect.anything(), 'youtube-discovery:' + channelId + ':2026-10-23', expect.anything(), .02, '2026-10-23',targets);
+  expect(vi.mocked(t.store.reserve).mock.invocationCallOrder[0]).toBeLessThan(t.deps.startDiscovery.mock.invocationCallOrder[0]);
+  expect(t.deps.startDiscovery).toHaveBeenCalledWith(expect.objectContaining({id:source.id,url:source.url}),channelId,'2026-10-23',policy.user_id,expect.any(Function),undefined,expect.any(Function),targets);
+  expect(t.deps.pollApify).toHaveBeenCalledWith(expect.objectContaining({discoveryTargets:targets}),policy.user_id,expect.any(Function));
   expect(t.updates()).toMatchObject([{ content: original.content, transcriptSegments: original.transcriptSegments, isShort: false, videoFormat: { kind: 'regular' } }]);
   expect(t.deps.settleBudget).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ terminal: true, actualUsd: .008 }), expect.anything());
   vi.mocked(t.store.providerClaimed).mockResolvedValue(true);
@@ -345,8 +349,38 @@ describe('provider-only collection and separate metadata repair', () => {
   expect(t.deps.startDiscovery).toHaveBeenCalledTimes(1);
   expect(t.patch()).toMatchObject({ details: { discoveryStatus: 'already_attempted_today' } });
  });
+ it('skips paid discovery when the validated RSS feed has no unseen uploads', async () => {
+  const t = setup({ policy: { ...policy, provider_enabled: true }, seen: ['youtube:' + videoId] });
+  t.store.youtubePilot = async () => ({readerId:policy.user_id, proofDay:'2026-10-23', recurring:true, channelIds:[channelId,'UCeeFfhMcJa1kjtfZAGskOCA','UChIs72whgZI9w6d6FhwGGHA']});
+  t.deps.now = () => Date.parse('2026-10-23T19:00:00Z');
+  await createHourlyCollector({...t.deps,env:key=>key==='SOURCE_COLLECTION_POLICY'?'youtube-provider-only-v1':envValues[key]})();
+  expect(t.deps.download).toHaveBeenCalledExactlyOnceWith(feedUrl);
+  expect(t.deps.preflight).not.toHaveBeenCalled();
+  expect(t.store.reserve).not.toHaveBeenCalled();
+  expect(t.patch()).toMatchObject({details:{discoveryStatus:'rss_no_due_uploads',rssDueUploads:0}});
+ });
+ it('preserves due RSS uploads above the three-item reservation even after they leave the feed', async () => {
+  const old = '01234567890', omitted = 'z2pKbYKWgDs', older = 'lmnopqrstuv', extra = '11111111111';
+  const prior = {videoId:old,publishedAt:'2026-10-01T01:00:00.000Z'};
+  const t = setup({policy:{...policy,provider_enabled:true},body:xml([videoId,omitted,older,extra]),
+   seen:['youtube:'+videoId],state:{cursor:{pendingPilotUploads:[prior]}}});
+  t.store.youtubePilot = async () => ({readerId:policy.user_id,proofDay:'2026-10-23',recurring:true,channelIds:[channelId,'UCeeFfhMcJa1kjtfZAGskOCA','UChIs72whgZI9w6d6FhwGGHA']});
+  t.deps.now = () => Date.parse('2026-10-23T19:00:00Z');
+  t.deps.pollApify.mockResolvedValue({status:'completed',result:{source,updates:[
+   {...update,url:'https://www.youtube.com/watch?v='+old,publishedAt:prior.publishedAt,contentKind:'transcript',content:'Recovered source speech'},
+  ],notice:''},telemetry:{ledgerId:claim.checkId,providerRunId:'Discovery12345',cost:.004}});
+  await createHourlyCollector({...t.deps,env:key=>key==='SOURCE_COLLECTION_POLICY'?'youtube-provider-only-v1':envValues[key]})();
+  const targets = (vi.mocked(t.store.reserve).mock.calls[0][5] ?? []).map(row=>row.videoId);
+  expect(targets).toEqual([old,extra,older]);
+  expect(t.store.reserve).toHaveBeenCalledTimes(1);
+  expect(t.updates()).toMatchObject([{url:'https://www.youtube.com/watch?v='+old,contentKind:'transcript'}]);
+  expect(t.patch()).toMatchObject({details:{rssDueUploads:4,rssTargetedUploads:3},cursor:{pendingPilotUploads:expect.arrayContaining([{videoId:omitted,publishedAt:update.publishedAt}])}});
+  expect((t.patch().cursor as {pendingPilotUploads: unknown[]}).pendingPilotUploads).not.toContainEqual(prior);
+ });
  it('reconciles an earlier discovery without using the current UTC day’s evening allowance', async () => {
-  const job = pending({ item_key: 'youtube-discovery:' + channelId + ':2026-10-22', maximum_usd: .02 });
+  const missing = {videoId:'z2pKbYKWgDs',publishedAt:'2026-10-22T13:00:00.000Z'};
+  const job = pending({ item_key: 'youtube-discovery:' + channelId + ':2026-10-22', maximum_usd: .02,
+   discovery_targets:[{videoId,publishedAt:update.publishedAt},missing] });
   const t = setup({ policy: { ...policy, provider_enabled: true }, pending: [job] });
   t.store.youtubePilot = async () => ({ readerId: policy.user_id, proofDay: '2026-10-22', recurring: true, channelIds: [channelId,'UCeeFfhMcJa1kjtfZAGskOCA','UChIs72whgZI9w6d6FhwGGHA'] });
   t.deps.now = () => Date.parse('2026-10-23T18:00:00Z');
@@ -355,7 +389,7 @@ describe('provider-only collection and separate metadata repair', () => {
   expect(t.updates()).toMatchObject([{ contentKind: 'transcript', content: 'Real source captions' }]);
   expect(t.deps.startDiscovery).not.toHaveBeenCalled();
   expect(t.store.reserve).not.toHaveBeenCalled();
-  expect(t.patch()).toMatchObject({ new_count: 1, details: { discoveryStatus: 'pilot_daily_discovery_not_due' } });
+  expect(t.patch()).toMatchObject({ new_count: 1, details: { discoveryStatus: 'pilot_daily_discovery_not_due' }, cursor: {pendingPilotUploads:[missing]} });
  });
  it('keeps scheduled publication feeds out of the scoped YouTube pilot', async () => {
   const publication = { ...source, platform: 'Substack' as const, url: 'https://publication.example/' };

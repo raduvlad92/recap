@@ -26,6 +26,14 @@ export function confirmDiscoveryVideoFormat(update: SourceUpdate): SourceUpdate 
   return { ...update, isShort: false, videoFormat: { kind: 'regular', basis: 'provider' } };
 }
 export interface YouTubeDiscovery { updates: SourceUpdate[]; gapPossible: boolean }
+export interface YouTubeUploadTarget { videoId: string; publishedAt: string }
+
+export function isYouTubeUploadTarget(value: unknown): value is YouTubeUploadTarget {
+ const { videoId, publishedAt } = object(value);
+ return typeof videoId === 'string' && /^[A-Za-z0-9_-]{11}$/.test(videoId)
+   && typeof publishedAt === 'string' && exactPublicationTimestamp(publishedAt) === publishedAt;
+}
+
 /** Preserve an exact supplied instant; reject local dates and calendar rollover. */
 export function exactPublicationTimestamp(value: unknown): string | undefined {
   if (typeof value !== 'string') return;

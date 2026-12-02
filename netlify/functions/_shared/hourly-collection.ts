@@ -13,7 +13,7 @@ import { apifyConfig, startApify, startYouTubeMetadata, startYouTubeDiscovery, p
 import { createRetrievalLog, retrievalAttempt, type RetrievalLog } from './retrieval-log';
 import { normalizePublicFeed } from './public-feed';
 import { createPublicOriginalExtractor, needsPublicOriginal, ORIGINAL_REQUESTS_PER_SOURCE } from './public-content';
-import { confirmDiscoveryVideoFormat, nativeYouTubeDiscovery, DISCOVERY_ITEMS, DISCOVERY_MAX_USD, discoveryWindowStart } from './youtube-discovery';
+import { confirmDiscoveryVideoFormat, nativeYouTubeDiscovery, DISCOVERY_ITEMS, DISCOVERY_MAX_USD, discoveryWindowStart, exactPublicationTimestamp, isYouTubeUploadTarget, type YouTubeUploadTarget } from './youtube-discovery';
 import { settleBudget } from './budget-ledger';
 import { startJob, finishJob } from './job-ledger';
 import { downloadPublic, downloadHourlySource, downloadYouTubeCaptions, youtubeCaptionUrl, plainText, safeLink, type Download } from './feed';
@@ -33,7 +33,7 @@ export interface StoredProviderJob {
  id: string; user_id: string; source_id: string; item_key: string; job_id: string; check_id: string; reservation_id: string;
  actor_id: string; maximum_usd: number; provider_run_id: string | null; job_token: string | null;
  state: 'launch_claimed' | 'running' | 'completed' | 'failed' | 'ambiguous'; actual_cost_usd: number | null; observed_cost_usd?: number | null;
- source_fingerprint: string; discard_result: boolean; content_pending?: boolean; finished_at?: string | null;
+ source_fingerprint: string; discard_result: boolean; content_pending?: boolean; finished_at?: string | null; discovery_targets?: YouTubeUploadTarget[] | null;
 }
 export type HourlyPatch = Record<string, unknown> & { status: 'unchanged' | 'collected' | 'partial' | 'unsupported' | 'blocked' | 'failed' };
 export type ConditionalDownload = Download & { status?: number; etag?: string; lastModified?: string; bytes?: number };
@@ -52,7 +52,7 @@ export interface HourlyStore {
  providerClaimed(claim: HourlyClaim, itemKey: string): Promise<boolean>;
  jobCost(jobId: string, userId: string): Promise<number | null>;
  finish(claim: HourlyClaim, patch: HourlyPatch, updates: SourceUpdate[]): Promise<{ retrievedCount: number; importAccepted: boolean }>;
- reserve(claim: HourlyClaim, itemKey: string, jobId: string, maximumUsd: number, pilotDay?: string): Promise<{ claimed: boolean; id: string; reservationId?: string }>;
+ reserve(claim: HourlyClaim, itemKey: string, jobId: string, maximumUsd: number, pilotDay?: string, targets?: YouTubeUploadTarget[]): Promise<{ claimed: boolean; id: string; reservationId?: string }>;
  providerPatch(id: string, patch: Partial<StoredProviderJob> & { finished_at?: string }): Promise<void>;
 }
 const object = (v: unknown): Record<string, unknown> => v && typeof v === 'object' && !Array.isArray(v) ? v as Record<string, unknown> : {};
@@ -128,11 +128,11 @@ export function createHourlyStore(env: Env = runtimeEnv): HourlyStore {
   async providerClaimed(claim, itemKey) { const r = await db.from('reader_collection_provider_jobs').select('id').eq('user_id', claim.state.user_id).eq('source_id', claim.source.id).eq('item_key', itemKey).maybeSingle(); if (r.error) throw unavailable(); return !!r.data; },
   async jobCost(jobId, userId) { const r = await db.from('collection_jobs').select('observed_cost_usd').eq('id', jobId).eq('user_id', userId).single(); if (r.error) throw unavailable(); return r.data.observed_cost_usd === null ? null : Number(r.data.observed_cost_usd); },
   finish: (claim, patch, updates) => rpc('finish_hourly_source', { p_check_id: claim.checkId, p_lease_token: claim.leaseToken, p_patch: patch, p_items: updates.map(record => ({ itemKey: hourlyItemKey(record.url), record })) }),
-  reserve: (claim, itemKey, jobId, maximumUsd, pilotDay) => {
+  reserve: (claim, itemKey, jobId, maximumUsd, pilotDay, targets) => {
    const args = { p_check_id: claim.checkId, p_lease_token: claim.leaseToken, p_item_key: itemKey, p_job_id: jobId, p_maximum_usd: maximumUsd };
-   return pilotDay
-    ? rpc('reserve_hourly_youtube_pilot', { ...args, p_utc_day: pilotDay })
-    : rpc('reserve_hourly_provider', { ...args, p_actor_id: YOUTUBE_ACTOR_ID, p_parent_reservation_id: env('HOURLY_COLLECTION_BUDGET_PARENT_ID') || null });
+   if (targets) return rpc('reserve_hourly_youtube_rss_discovery', { ...args, p_utc_day: pilotDay, p_targets: targets });
+   if (pilotDay) return rpc('reserve_hourly_youtube_pilot', { ...args, p_utc_day: pilotDay });
+   return rpc('reserve_hourly_provider', { ...args, p_actor_id: YOUTUBE_ACTOR_ID, p_parent_reservation_id: env('HOURLY_COLLECTION_BUDGET_PARENT_ID') || null });
   },
   async providerPatch(id, patch) { const r = await db.from('reader_collection_provider_jobs').update(patch).eq('id', id).select('id').single(); if (r.error || !r.data) throw unavailable(); },
  };
@@ -177,13 +177,13 @@ export function parseHourlyYouTubeFeed(text: string, source: Source, channelId: 
  const updates: SourceUpdate[] = []; let invalidCount = 0;
  const entries = list(feed.entry);
  for (const entry of entries.slice(0, 100)) {
-  const videoId = String(entry['yt:videoId'] || ''), date = String(entry.published || '');
-  if (!/^[A-Za-z0-9_-]{11}$/.test(videoId) || !Number.isFinite(Date.parse(date)) || (entry['yt:channelId'] && entry['yt:channelId'] !== channelId)) { invalidCount++; continue; }
+  const videoId = String(entry['yt:videoId'] || ''), publishedAt = exactPublicationTimestamp(entry.published);
+  if (!/^[A-Za-z0-9_-]{11}$/.test(videoId) || !publishedAt || (entry['yt:channelId'] && entry['yt:channelId'] !== channelId)) { invalidCount++; continue; }
   const group = object(entry['media:group']);
   const description = plainText(group['media:description'], 700);
   const thumbnail = object(group['media:thumbnail'])['@_url'];
   updates.push(archiveIdentity({ id: '', sourceId: source.id, contributorIds: [], title: plainText(entry.title, 240) || 'Untitled video', summary: description,
-   url: 'https://www.youtube.com/watch?v=' + videoId, publishedAt: new Date(date).toISOString(), format: 'video', topics: [], brands: [], sponsors: [], references: [], insights: [], isSample: false, contentKind: 'metadata_only', videoFormat: { kind: 'unknown', basis: 'legacy' },
+   url: 'https://www.youtube.com/watch?v=' + videoId, publishedAt, format: 'video', topics: [], brands: [], sponsors: [], references: [], insights: [], isSample: false, contentKind: 'metadata_only', videoFormat: { kind: 'unknown', basis: 'legacy' },
    ...(typeof thumbnail === 'string' && safeLink(thumbnail, source.url) ? { image: safeLink(thumbnail, source.url) } : {}),
    coverage: 'Public YouTube RSS metadata; spoken content and full channel history are not established.' }));
  }
@@ -304,6 +304,11 @@ export function createHourlyCollector(overrides: Partial<Dependencies> = {}) {
   const attemptedIdentities = new Set<string>();
   let remainingCaptionAttempts = captionLimit;
   const updates = new Map<string, SourceUpdate>(); const references: ProviderReference[] = [];
+  const dueUploads = new Map<string, YouTubeUploadTarget>();
+  const savedDueUploads = claim.state.cursor.pendingPilotUploads;
+  for (const target of Array.isArray(savedDueUploads) ? savedDueUploads : []) {
+   if (isYouTubeUploadTarget(target)) dueUploads.set(target.videoId, target);
+  }
   // Write-only CAS metadata is kept outside source records and pending tasks.
   // The database compares it with the live archive row under its write lock;
   // a queue snapshot match alone is not authority to classify a later revision.
@@ -365,6 +370,12 @@ export function createHourlyCollector(overrides: Partial<Dependencies> = {}) {
     details.originalAttempts = originalRequests;
     patch.cursor = { ...(patch.cursor as Record<string, unknown> || claim.state.cursor), pendingOriginals: [...originalQueue.values()].map(({ content: _text, transcriptSegments: _segments, ...record }) => record) };
    }
+   if (pilot && source.platform === 'YouTube' && (dueUploads.size || Array.isArray(savedDueUploads))) {
+    patch.cursor = {
+     ...claim.state.cursor,
+     pendingPilotUploads: Array.from(dueUploads.values()).filter(target => !updates.has('youtube:' + target.videoId)),
+    };
+   }
    if (partial && ['collected','unchanged'].includes(patch.status)) patch.status = 'partial';
    const outcome = await deps.store.finish(claim, { ...patch, details, pending_captions: [...captionQueue.values(), ...retainedTasks] }, [...updates].map(([key, record]) => metadataExpectedHashes.has(key) ? { ...record, metadataExpectedContentHash: metadataExpectedHashes.get(key)! } : record));
    if (!outcome.importAccepted) { patch.status = 'blocked'; patch.error_code = 'hourly_state_changed'; return; }
@@ -385,7 +396,21 @@ export function createHourlyCollector(overrides: Partial<Dependencies> = {}) {
     const metadataSourceMatches = !metadataMatch || metadataBase?.contentKind === 'transcript' && typeof metadataBase.content === 'string' && digest(metadataBase.content) === metadataMatch[2];
     try {
      const feeOnly = job.discard_result || job.source_fingerprint !== claim.state.fingerprint || job.content_pending === false || !metadataSourceMatches;
-     const result = await retrievalAttempt(deps.log, { checkId: claim.checkId, itemKey: job.item_key }, discoveryChannelId ? 'youtube_apify_discovery_result' : metadataMatch ? 'youtube_apify_metadata_result' : 'youtube_apify_caption_result', 'apify', discoveryChannelId ? 'discovery' : 'content', () => deps.pollApify({ providerRunId: job.provider_run_id!, actorId: YOUTUBE_ACTOR_ID, source: { ...source, url: discoveryChannelId ? 'https://www.youtube.com/channel/' + discoveryChannelId : 'https://www.youtube.com/watch?v=' + videoId }, maxItems: discoveryChannelId ? DISCOVERY_ITEMS : 1, ledgerId: job.job_id, feeOnly, ...(discoveryChannelId ? { discoveryChannelId } : {}), ...(metadataMatch ? { metadataOnly: true } : {}) }, policy.user_id, deps.env), result => ({ status: result.status === 'failed' || result.contentError ? 'failed' : result.status === 'running' ? 'partial' : result.result?.updates.length ? 'succeeded' : 'empty', result_count: result.result?.updates.length ?? null, provider_run_id: job.provider_run_id, error_code: result.contentError || null }));
+     if (pilot && !feeOnly && Array.isArray(job.discovery_targets)) {
+      for (const target of job.discovery_targets) {
+       if (isYouTubeUploadTarget(target) && !dueUploads.has(target.videoId)) dueUploads.set(target.videoId, target);
+      }
+     }
+     const result = await retrievalAttempt(deps.log, { checkId: claim.checkId, itemKey: job.item_key }, discoveryChannelId ? 'youtube_apify_discovery_result' : metadataMatch ? 'youtube_apify_metadata_result' : 'youtube_apify_caption_result', 'apify', discoveryChannelId ? 'discovery' : 'content',
+      () => deps.pollApify({ providerRunId: job.provider_run_id!, actorId: YOUTUBE_ACTOR_ID, source: { ...source, url: discoveryChannelId ? 'https://www.youtube.com/channel/' + discoveryChannelId : 'https://www.youtube.com/watch?v=' + videoId }, maxItems: discoveryChannelId ? DISCOVERY_ITEMS : 1, ledgerId: job.job_id, feeOnly, ...(discoveryChannelId ? { discoveryChannelId } : {}), ...(job.discovery_targets ? { discoveryTargets: job.discovery_targets } : {}), ...(metadataMatch ? { metadataOnly: true } : {}) }, policy.user_id, deps.env),
+      value => ({ status: value.status === 'failed' || value.contentError ? 'failed' : value.status === 'running' || value.withheldDateRows || value.missingDiscoveryTargets ? 'partial' : value.result?.updates.length ? 'succeeded' : 'empty',
+       result_count: value.result?.updates.length ?? null, provider_run_id: job.provider_run_id,
+       error_code: value.contentError || (value.withheldDateRows ? 'provider_date_unconfirmed' : null) }));
+     if (result.withheldDateRows || result.missingDiscoveryTargets) {
+      partial = true;
+      if (result.withheldDateRows) details.withheldDateRows = result.withheldDateRows;
+      if (result.missingDiscoveryTargets) details.missingDiscoveryTargets = result.missingDiscoveryTargets;
+     }
      const terminal = ['completed','failed'].includes(result.status), reported = result.telemetry?.cost ?? null;
      const observed = [reported, await deps.store.jobCost(job.job_id, policy.user_id), job.observed_cost_usd, job.actual_cost_usd, ref.observedCostUsd].filter((value): value is number => typeof value === 'number' && Number.isFinite(value) && value >= 0);
      const highWater = observed.length ? Math.max(...observed) : null;
@@ -424,7 +449,7 @@ export function createHourlyCollector(overrides: Partial<Dependencies> = {}) {
        const update = pilot && discoveryChannelId ? confirmDiscoveryVideoFormat(providerUpdate) : providerUpdate;
        if (discovery && goodUpdate(update, source) && youtubeVideoId(update.url)) {
         partial = true; details.gapPossible = true;
-        if (Date.parse(update.publishedAt) < Date.parse(discoveryWindowStart(discovery[2]))) {
+        if (!job.discovery_targets && Date.parse(update.publishedAt) < Date.parse(discoveryWindowStart(discovery[2]))) {
          details.outsideDiscoveryWindow = Number(details.outsideDiscoveryWindow || 0) + 1;
          continue;
         }
@@ -451,10 +476,10 @@ export function createHourlyCollector(overrides: Partial<Dependencies> = {}) {
     } catch (error) { partial = true; const reason = error instanceof CollectionError ? error.code : 'provider_poll_failed'; details.captionStatus = reason; const queued = captionQueue.get(targetKey); if (queued) { queued.status = 'blocked'; queued.reason = reason; } return false; }
   }
   const pilotAwaitingProof = pilot && !pilot.recurring && pilot.proofDay !== pilotDay;
-  function reserveProvider(itemKey: string, jobId: string, maximumUsd: number) {
-   return pilot ? deps.store.reserve(claim, itemKey, jobId, maximumUsd, pilotDay) : deps.store.reserve(claim, itemKey, jobId, maximumUsd);
+  function reserveProvider(itemKey: string, jobId: string, maximumUsd: number, targets?: YouTubeUploadTarget[]) {
+   return pilot ? deps.store.reserve(claim, itemKey, jobId, maximumUsd, pilotDay, ...(targets ? [targets] : [])) : deps.store.reserve(claim, itemKey, jobId, maximumUsd);
   }
-  async function launchProviderDiscovery(channelId: string): Promise<void> {
+  async function launchProviderDiscovery(channelId: string, seen = new Set<string>()): Promise<void> {
      if (pilotAwaitingProof) { details.discoveryStatus = 'pilot_proof_review_pending'; return; }
      // Keep the daily discovery reservation available until the evening UTC
      // slot. The hourly checks still settle existing runs and process captions.
@@ -467,20 +492,46 @@ export function createHourlyCollector(overrides: Partial<Dependencies> = {}) {
        if (pilot) details.discoveryStatus = 'already_attempted_today';
        return;
       }
+      let targets: YouTubeUploadTarget[] | undefined;
+      if (pilot) {
+       const feedUrl = 'https://www.youtube.com/feeds/videos.xml?channel_id=' + channelId;
+       const parsed = await retrievalAttempt(deps.log, { checkId: claim.checkId, itemKey }, 'youtube_rss', 'native', 'discovery', async () => {
+        const response = await deps.download(feedUrl);
+        if ((response.status ?? 200) !== 200 || response.url !== feedUrl) throw new CollectionError(422, 'source_unavailable', 'The exact YouTube feed was not returned.', response.status);
+        return parseHourlyYouTubeFeed(response.text, source, channelId);
+       }, result => ({ status: result.invalidCount || result.gapPossible ? 'partial' : 'succeeded', result_count: result.updates.length, http_status: 200 }));
+       const earliest = Date.parse(discoveryWindowStart(day));
+       for (const record of parsed.updates) {
+        const videoId = youtubeVideoId(record.url), publication = Date.parse(record.publishedAt);
+        if (videoId && publication >= earliest && publication <= workerStartedAt) dueUploads.set(videoId, { videoId, publishedAt: record.publishedAt });
+       }
+       for (const id of dueUploads.keys()) if (seen.has('youtube:' + id) || updates.has('youtube:' + id)) dueUploads.delete(id);
+       targets = Array.from(dueUploads.values()).sort((a,b) => a.publishedAt.localeCompare(b.publishedAt) || a.videoId.localeCompare(b.videoId)).slice(0, DISCOVERY_ITEMS);
+       details.rssDueUploads = dueUploads.size;
+       details.rssTargetedUploads = targets.length;
+       details.rssInvalidRows = parsed.invalidCount;
+       if (!targets.length) { details.discoveryStatus = 'rss_no_due_uploads'; return; }
+      }
       await deps.preflight(policy.user_id, deps.env);
       const jobId = await deps.startJob({ ...source, provider: 'apify', actorId: YOUTUBE_ACTOR_ID }, policy.user_id, deps.env);
-      const reservation = await reserveProvider(itemKey, jobId, DISCOVERY_MAX_USD).catch(async reserveError => { await deps.finishJob(jobId, policy.user_id, { status: 'blocked', errorCode: reserveError instanceof CollectionError ? reserveError.code : 'provider_reservation_failed' }, deps.env); throw reserveError; });
+      const reservation = await reserveProvider(itemKey, jobId, DISCOVERY_MAX_USD, targets).catch(async reserveError => { await deps.finishJob(jobId, policy.user_id, { status: 'blocked', errorCode: reserveError instanceof CollectionError ? reserveError.code : 'provider_reservation_failed' }, deps.env); throw reserveError; });
       if (reservation.claimed && reservation.reservationId) {
        const ref: ProviderReference = { jobId, providerRunId: null, actorId: YOUTUBE_ACTOR_ID, itemKey, reservedUsd: DISCOVERY_MAX_USD, observedCostUsd: null, costStatus: 'unknown' }; references.push(ref);
        try {
-        const started = await retrievalAttempt(deps.log, { checkId: claim.checkId, itemKey }, 'youtube_apify_discovery_launch', 'apify', 'discovery', async () => { const started = await deps.startDiscovery(source, channelId, day, policy.user_id, deps.env, undefined, runId => deps.store.providerPatch(reservation.id, { provider_run_id: runId })); await deps.store.providerPatch(reservation.id, { state: 'running', provider_run_id: started.providerRunId }); return started; }, result => ({ status: 'partial', provider_run_id: result.providerRunId }));
+        const acknowledge = (runId: string) => deps.store.providerPatch(reservation.id, { provider_run_id: runId });
+        const started = await retrievalAttempt(deps.log, { checkId: claim.checkId, itemKey }, 'youtube_apify_discovery_launch', 'apify', 'discovery', async () => {
+         const started = await deps.startDiscovery(source, channelId, day, policy.user_id, deps.env, undefined, acknowledge, ...(targets ? [targets] : []));
+         await deps.store.providerPatch(reservation.id, { state: 'running', provider_run_id: started.providerRunId });
+         return started;
+        }, result => ({ status: 'partial', provider_run_id: result.providerRunId }));
         ref.providerRunId = started.providerRunId;
         await deps.settleBudget(reservation.reservationId, { providerRunId: started.providerRunId, terminal: false, actualUsd: null }, deps.env);
         await deps.finishJob(jobId, policy.user_id, { status: 'running', providerRunId: started.providerRunId }, deps.env);
         if (pilot) {
          const stored: StoredProviderJob = { id: reservation.id, user_id: policy.user_id, source_id: source.id, item_key: itemKey,
           check_id: claim.checkId, job_id: jobId, reservation_id: reservation.reservationId, actor_id: YOUTUBE_ACTOR_ID, maximum_usd: DISCOVERY_MAX_USD,
-          provider_run_id: started.providerRunId, job_token: null, state: 'running', actual_cost_usd: null, source_fingerprint: claim.state.fingerprint, discard_result: false };
+          provider_run_id: started.providerRunId, job_token: null, state: 'running', actual_cost_usd: null, source_fingerprint: claim.state.fingerprint, discard_result: false,
+          discovery_targets: targets };
          for (let attempt = 0; attempt < 5 && deps.now() < sourceDeadline - 25_000; attempt++) {
           if (await reconcileJob(stored)) break;
           if (attempt < 4) await deps.pause(5_000);
@@ -616,8 +667,8 @@ export function createHourlyCollector(overrides: Partial<Dependencies> = {}) {
    const seen = await deps.store.seen(claim);
    if (source.platform === 'YouTube' && providerOnlyCollection(deps.env, 'YouTube')) {
     const channelId = pilotChannelId ?? await resolveProviderChannel();
-    patch.channel_id = channelId; details.mode = 'youtube_provider_only'; details.gapPossible = true;
-    await launchProviderDiscovery(channelId);
+    patch.channel_id = channelId; details.mode = pilot ? 'youtube_rss_apify' : 'youtube_provider_only'; details.gapPossible = true;
+    await launchProviderDiscovery(channelId, seen);
     patch.new_count = [...updates].filter(([key]) => !seen.has(key)).length;
     patch.status = 'partial'; partial = true; await save(); return patch.status;
    }
