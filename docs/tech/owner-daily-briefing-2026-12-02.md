@@ -28,11 +28,19 @@ Read-only Supabase transactions and native Cloudflare GETs between 16:39 and 16:
 
 The checked release can request the flag off by setting the active artifact’s `ownerDailyBriefing` value to false. An authorized operator can also stop new claims with the existing daily database control. Preserve the migration journal and saved history.
 
+## Live activation and pre-cutoff check
+
+On 2 December at 20:10:27 UTC, the encrypted database backup fully decoded with `pg_restore`. The authorized migration committed once at 20:10:29 UTC. Readback matched the approved journal digest, installed the 72-hour floor, and found one RLS-protected owner enrollment starting at 20:10:29 UTC.
+
+At 20:16 UTC, both serving Workers were at 100% on `e14f6eb` with daily briefing enabled. The native checkpoint `143749502789` completed and matched unpaused epoch 15. TA later read back the reattached recurring three-channel collection scope on the same release and epoch. [Deployment](https://github.com/raduvlad92/recap/actions/runs/46959401747) · [Collection receipts](https://github.com/raduvlad92/recap/pull/79)
+
+At 21:05:50 UTC, nine native five-minute briefing frames had completed, with zero uncertain or in-flight frames. The owner remained scheduled for 08:00 Europe/Berlin. The read-only input at that instant had zero eligible updates and approved findings, and zero of 39 sources fully checked. This was an early read of input and scheduler activity. The first cutoff was still due at 07:00 UTC on 3 December.
+
 ## Cutoff results
 
 | Local date and cutoff | Native frame and epoch | Reader snapshot and coverage | Usefulness |
 | --- | --- | --- | --- |
-| Pending first cutoff after checked activation | — | — | — |
+| 3 December, 08:00 Europe/Berlin | Pending cutoff | — | — |
 
 Use the native five-minute frame key and processing timestamps, the enrolled reader’s exact logical date and cutoff, and the shared job/snapshot ID when recording each result. A quiet day needs at least one followed source, complete checks, and zero updates. Awaiting-review and failed snapshots remain visible with their source coverage and no publication timestamp. A ready or partial published recap needs source-bound evidence and original links for each of its one to five topics. Record missing or late dates explicitly.
 
