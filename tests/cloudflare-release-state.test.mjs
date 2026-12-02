@@ -52,6 +52,10 @@ describe('Cloudflare release coordination without business execution', () => {
     expect(plan.policy).toEqual({ ...flags, HOURLY_COLLECTION_ENABLED: 'true', DAILY_BRIEFING_ENABLED: 'true' });
     snapshot.workers.jobs.flags.DAILY_BRIEFING_ENABLED = 'true';
     expect(planRelease(artifact, snapshot).blockers).toContain('execution_policy_mismatch');
+    snapshot.workers.web.flags.DAILY_BRIEFING_ENABLED = 'true';
+    const stop = planRelease({ ...artifact, ownerDailyBriefing: false }, snapshot);
+    expect(stop.priorDailyBriefing).toBe('true');
+    expect(stop.policy).toEqual({ ...flags, HOURLY_COLLECTION_ENABLED: 'true' });
   });
   it('orders pause/drain/upload/transfer/promotion/readback/resume and retains held work', async () => {
     const { plan, snapshot } = fixture(), p = ports(snapshot);
