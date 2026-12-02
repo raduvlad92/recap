@@ -60,6 +60,7 @@ const list = (v: unknown): Record<string, unknown>[] => (Array.isArray(v) ? v : 
 const digest = (v: string) => createHash('sha256').update(v).digest('hex');
 const validChannel = (v: unknown): v is string => typeof v === 'string' && /^UC[A-Za-z0-9_-]{22}$/.test(v);
 const unavailable = () => new CollectionError(503, 'hourly_store_unavailable', 'Hourly collection storage is unavailable.');
+const PILOT_DISCOVERY_START_UTC_HOUR = 20;
 
 /** No catalogue, fixture, collection membership or browser-provided inventory. */
 export function followedHourlySources(workspace: WorkspaceState): Source[] {
@@ -285,7 +286,7 @@ export function createHourlyCollector(overrides: Partial<Dependencies> = {}) {
  const verified = new Set<string>();
  // Request sharing is scoped to one bounded worker run, never an isolate lifetime.
  let extractOriginal = createPublicOriginalExtractor(deps.download);
- async function processSource(policy: HourlyPolicy, sourceId: string, workerDeadline: number, paidProcessingPaused: boolean, pilot: HourlyYouTubePilot | null, pilotDay: string): Promise<string> {
+ async function processSource(policy: HourlyPolicy, sourceId: string, workerStartedAt: number, paidProcessingPaused: boolean, pilot: HourlyYouTubePilot | null): Promise<string> {
   const claimed = await deps.store.claim(policy.user_id, sourceId); if (!claimed) return 'skipped';
   const claim: HourlyClaim = claimed;
   let source = claim.source;
@@ -312,7 +313,9 @@ export function createHourlyCollector(overrides: Partial<Dependencies> = {}) {
    updates.set(key, record);
   }
   const sourceStartedAt = deps.now();
-  const sourceDeadline = Math.min(workerDeadline, sourceStartedAt + 90_000);
+  const sourceDeadline = Math.min(workerStartedAt + 12 * 60_000, sourceStartedAt + 90_000);
+  const workerStart = new Date(workerStartedAt);
+  const pilotDay = workerStart.toISOString().slice(0, 10);
   let patch: HourlyPatch = { status: 'unchanged', new_count: 0 }, partial = retainedTasks.length > 0;
   const completedJobs: Array<{ id: string; patch: Partial<StoredProviderJob> & { finished_at?: string } }> = [];
   const originalQueue = new Map<string, SourceUpdate>();
@@ -453,6 +456,9 @@ export function createHourlyCollector(overrides: Partial<Dependencies> = {}) {
   }
   async function launchProviderDiscovery(channelId: string): Promise<void> {
      if (pilotAwaitingProof) { details.discoveryStatus = 'pilot_proof_review_pending'; return; }
+     // Keep the daily discovery reservation available until the evening UTC
+     // slot. The hourly checks still settle existing runs and process captions.
+     if (pilot && workerStart.getUTCHours() < PILOT_DISCOVERY_START_UTC_HOUR) { details.discoveryStatus = 'pilot_daily_discovery_not_due'; return; }
      if (paidProcessingPaused) throw new CollectionError(402, monthlyProviderBudgetExhausted, 'The monthly provider budget is full.');
      const day = pilot ? pilotDay : new Date(deps.now()).toISOString().slice(0, 10);
      const config = apifyConfig(deps.env), itemKey = 'youtube-discovery:' + channelId + ':' + day;
@@ -703,14 +709,13 @@ export function createHourlyCollector(overrides: Partial<Dependencies> = {}) {
    deps.store.schedule(), deps.store.paidProcessingPaused?.() ?? false,
    deps.env('SOURCE_COLLECTION_POLICY') === 'youtube-provider-only-v1' ? deps.store.youtubePilot?.() ?? null : null,
   ]);
-  const pilotDay = new Date(started).toISOString().slice(0, 10);
   let next = 0;
   await Promise.all(Array.from({ length: Math.min(3, scheduled.length) }, async () => {
    while (next < scheduled.length && deps.now() - started < 12 * 60_000 - 120_000) {
     const entry = scheduled[next++], policy = policies.get(entry.user_id);
     if (!policy) continue;
     try {
-     const status = await processSource(policy, entry.source_id, started + 12 * 60_000, paidProcessingPaused, pilot, pilotDay);
+     const status = await processSource(policy, entry.source_id, started, paidProcessingPaused, pilot);
      statuses[status] = (statuses[status] || 0) + 1;
      if (status === 'skipped') skipped++; else { checked++; if (status === 'failed') failed++; }
     } catch { failed++; /* Existing running check survives and expires honestly. */ }
