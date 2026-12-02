@@ -127,8 +127,20 @@ The retained RSS snapshot lists newer TechLinked upload `z2pKbYKWgDs` at Decembe
 
 The three Apify run receipts total **$0.05** ($0.047700). The application had settled none of that slot's receipts by 19:04. December ledger spend remained **$0.15 settled** ($0.145110860), with **$7.30 committed**, a $18 operating stop and a $20 hard cap. The readback spent **$0.00**.
 
+## December 2 20:00 UTC reconciliation
+
+Frame `cron:hourly-collection:14:5987472` completed at 20:01:13 UTC on active `c1d7578`, epoch 14. Read-only observations at 20:04:55 UTC found zero running or launch-claimed provider jobs and zero queued or running hosting frames. Each channel reconciled its existing 19:00 run and recorded `already_attempted_today`. Apify GETs at 20:05:21 UTC independently reconfirmed all three terminal receipts.
+
+| Channel | Run reconciled | Settled USD | New timed transcripts | Result |
+| --- | --- | ---: | ---: | --- |
+| TechLinked | `vQZBBbn1vCOmoUjfo` | 0.015900 | 1 | `x8bz5FTpo-Q`, 247 cues, regular video. Two other returned videos were already present. Newer RSS upload `z2pKbYKWgDs` remained missing. |
+| ShortCircuit | `pdfZyPM8aNl6sHrUE` | 0.015900 | 0 | All three returned videos were already captioned in the archive. |
+| GamersNexus | `8JVpppZD9Rx5a9yHa` | 0.015900 | 0 | The exact-date validator withheld the whole result with `provider_date_unconfirmed`. The Actor and fee settled. Content stays pending. |
+
+No duplicate canonical video keys or repeat launches were observed. The cycle settled **$0.05** ($0.047700). December ledger spend was **$0.19 settled** ($0.192810860), including $0.090100 Apify and $0.102710860 OpenRouter, with **$7.30 committed**, a $18 operating stop and a $20 hard cap. The readback spent **$0.00**. The PM received the completed reconciliation and no-active-run evidence before the #76 merge window.
+
 ## Scheduled acceptance and next release
 
-- December 2 at 19:00 UTC is the first recurring launch. Read its paired 20:00 UTC import, exact Apify receipts, new timed archives and canonical duplicate count before the next release.
+- Submit both Flow 3 corrections together. Select due upload identities from the validated RSS feed within the current caps, and confine a date rejection to the affected provider row. The PM plans this release after the December 3 07:00 UTC readback and before 18:30 UTC.
 - After [PR #76](https://github.com/raduvlad92/recap/pull/76) is active, reattach the same recurring scope to its serving epoch. The next daily launch is December 3 at 19:00 UTC. Repeat checked reattachment after [PR #78](https://github.com/raduvlad92/recap/pull/78) when the PM schedules it.
 - After the Flow 4 generation fix, make checked release restoration carry an already-active recurring scope forward across epochs. Flow 9's 72-hour observation requires collection to survive a release without an operator step.
