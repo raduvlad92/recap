@@ -38,7 +38,6 @@ function recapCall(input:KeywordLearningInput):GenerationResult{
  const prompt=JSON.parse(input.request.prompt);
  if(prompt.task==='recap_check')return checked(input,{readComplete:true,verdicts:prompt.findings.map(({index}:{index:number})=>({index,supported:true,reason:'The exact source quote supports the statement.'}))});
  if(prompt.task==='recap_select_spans')return successful({readComplete:true,spans:[point.evidenceQuote]});
- if(prompt.task==='recap_write_takeaways')return successful({readComplete:true,highlights:[{spanIndex:0,text:point.text}]});
  return successful({readComplete:true,highlights:[point]});
 }
 

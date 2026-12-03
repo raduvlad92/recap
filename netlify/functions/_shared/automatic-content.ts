@@ -14,7 +14,6 @@ import { publicHttpsUrl, runtimeEnv, type Env } from './security';
 import { hostRuntime } from './host-runtime';
 import { videoKeywordOutput } from './automatic-video-keywords';
 import { bindVideoCall, runVideoCall, SettledVideoOutputError, videoRecovery } from './automatic-video-calls';
-import { groundVideoRecapPoint } from './video-recap-grounding';
 import { RECAP_QUALITY_CONTRACT, RECAP_GENERATED_POINT_CHARACTERS, correctionAdmitted, planAutomaticRecap, recapEvidence, repairRecapVerificationOffsets, recapVerificationSchema, validateRecapVerification, type RecapCorrectionAdmission, type RecapPoint, type RecapQualityOptions, type RecapVerdict, type VideoRecapBudget } from './recap-quality';
 export { planAutomaticRecap, RECAP_QUALITY_CONTRACT } from './recap-quality';
 export type { RecapPoint, RecapCorrectionAdmission, RecapQualityOptions } from './recap-quality';
@@ -334,10 +333,10 @@ async function recapProposals(claim:AutomaticContentClaim,run:(input:KeywordLear
 
 
 const VIDEO_RECAP_SPANS_PER_WINDOW=3;
-const VIDEO_RECAP_QUOTE_LIMIT=360;
+const VIDEO_RECAP_QUOTE_LIMIT=RECAP_GENERATED_POINT_CHARACTERS;
 const VIDEO_RECAP_MAXIMUM_USD=.30;
 const VIDEO_RECAP_CALL_RESERVATION_USD=.10;
-const VIDEO_RECAP_BUDGET_VERSION=1;
+const VIDEO_RECAP_BUDGET_VERSION=2;
 type VideoWindow=ReturnType<typeof planKeywordProductionChunks>[number];
 
 export async function readVideoRecapBudget(db:DB,claim:AutomaticContentClaim):Promise<VideoRecapBudget|null>{
@@ -382,19 +381,8 @@ function videoRecapSpanSelection(claim:AutomaticContentClaim,chunk:{index:number
   readComplete:{type:'boolean',const:true},spans:{type:'array',maxItems:limit,items:{type:'string',minLength:15,maxLength:VIDEO_RECAP_QUOTE_LIMIT}},
  }};
  const input=recapCall(claim,stage,{task:'recap_select_spans',budgetVersion:VIDEO_RECAP_BUDGET_VERSION,sourceHash:claim.task.content_hash,start:chunk.start,content:chunk.content,
-  instruction:'Read the entire transcript window first, including its end. Select up to '+limit+' distinct exact contiguous quotes of 15 to '+VIDEO_RECAP_QUOTE_LIMIT+' characters, in order of usefulness. Each quote must stand alone as evidence for one useful takeaway. Start early enough to include the name of the actual subject and resolve pronouns, comparisons and speaker attribution. If you include a question, continue through its explicit answer, even if the answer is uncertainty. Look immediately before and after the proposed quote and throughout the window for material qualifications or corrections. Include them in the same quote, including limits on availability, scope of a test, whether a number is a lower or upper limit, negation and uncertainty. If a standalone claim still needs words outside the quote, choose a different span or omit it. Avoid introductions, ad copy and unrelated questions. Copy only transcript text. Do not write takeaways yet.'},schema);
+  instruction:'Read the complete transcript window. Select up to '+limit+' exact contiguous statements, at most '+VIDEO_RECAP_QUOTE_LIMIT+' characters and 38 words each, in order of usefulness. Each statement will also be its headline, so choose a standalone declarative statement without a question or explanation outside the quote. Include the named subject, speaker attribution, scope, uncertainty, numbers, units and any availability or test caveats. Look before and after the quote and throughout this window for qualifications or corrections. Skip any statement that cannot fit with its full qualifications. Do not paraphrase, complete a sentence or write any new words.'},schema);
  return bindVideoCall(input,stage,input.model,{...input.request,maxOutputTokens:2000});
-}
-
-function videoRecapDraft(claim:AutomaticContentClaim,windowIndex:number,spans:string[]){
- const stage='recap:write:'+windowIndex+':'+spans.length;
- const finding={type:'object',additionalProperties:false,required:['spanIndex','text'],properties:{
-  spanIndex:{type:'integer',minimum:0,maximum:spans.length-1},text:pointSchema.properties.text,
- }};
- const schema={...draftSchema,properties:{...draftSchema.properties,highlights:{type:'array',maxItems:spans.length,items:finding}}};
- const input=recapCall(claim,stage,{task:'recap_write_takeaways',sourceHash:claim.task.content_hash,spans,
-  instruction:'For each supplied quote, write at most one useful atomic takeaway of up to 38 words and 240 characters. Use its zero-based spanIndex. Base every part of the takeaway solely on that quote. Copy every named company, product and person from the quote verbatim. Keep each number with its entire quoted unit, qualification and subset wording, including up to, of which and include. Preserve the answer to any question, attribution, uncertainty and negation. Keep an evaluative judgment attached to the exact product, division or test it describes. Do not broaden it to a company or category. If the quote cannot support a useful standalone takeaway including its caveats, omit it. Never combine quotes, infer missing facts or return replacement quotes.'},schema);
- return bindVideoCall(input,stage,input.model,{...input.request,maxOutputTokens:1500});
 }
 
 async function runVideoRecapDraftStage(limit:number,request:(limit:number)=>KeywordLearningInput,run:(input:KeywordLearningInput)=>Promise<GenerationResult>){
@@ -438,12 +426,10 @@ function videoRecapVetoPlan(claim:AutomaticContentClaim,windows:VideoWindow[],fi
 
 function videoRecapBudgetPlan(claim:AutomaticContentClaim,windows:VideoWindow[]){
  const point={text:'\u0800'.repeat(RECAP_GENERATED_POINT_CHARACTERS),evidenceQuote:claim.record.content!.slice(0,15)};
- const span='\u0000'.repeat(VIDEO_RECAP_QUOTE_LIMIT);
  // A multi-window video needs the additional whole-source veto. Select a
  // single quote before writing so the budget covers every proposed claim.
  const spanLimit=windows.length===1?VIDEO_RECAP_SPANS_PER_WINDOW:1;
  const selections=windows.map(window=>videoRecapCallCost(videoRecapSpanSelection(claim,window,spanLimit)));
- const write=videoRecapCallCost(videoRecapDraft(claim,windows.length-1,Array<string>(spanLimit).fill(span)));
  const checkerCost=(window:VideoWindow,count:number)=>{
   const input=recapVerificationInput(claim,Array<RecapPoint>(count).fill(point),'capacity',window);
   // The actual quote offsets can have more digits than those used here.
@@ -451,7 +437,7 @@ function videoRecapBudgetPlan(claim:AutomaticContentClaim,windows:VideoWindow[])
  };
  const checks=windows.length===1?[checkerCost(windows[0],2),checkerCost(windows[0],1)]:[Math.max(...windows.map(window=>checkerCost(window,1)))];
  const veto=videoRecapVetoPlan(claim,windows,[point.text]);
- return {spanLimit,selections,write,checks,veto};
+ return {spanLimit,selections,checks,veto};
 }
 
 export function automaticVideoRecapAdmission(claim:AutomaticContentClaim,maximumUsd=VIDEO_RECAP_MAXIMUM_USD){
@@ -459,7 +445,7 @@ export function automaticVideoRecapAdmission(claim:AutomaticContentClaim,maximum
  try{
   const plan=videoRecapBudgetPlan(claim,windows);
   const verification=[...plan.checks,...plan.veto.map(group=>group.cost)];
-  const requiredUsd=videoRecapReservation([...plan.selections,plan.write,...verification]);
+  const requiredUsd=videoRecapReservation([...plan.selections,...verification]);
   return {admitted:requiredUsd<=Math.min(maximumUsd,VIDEO_RECAP_MAXIMUM_USD)+1e-12,requiredUsd,verificationUsd:videoRecapReservation(verification),windows,plan};
  }catch(error){
   if(!(error instanceof AnalysisError)||!['automatic_video_recap_budget_insufficient','analysis_input_limit'].includes(error.code))throw error;
@@ -473,7 +459,7 @@ async function videoRecapProposals(claim:AutomaticContentClaim,run:(input:Keywor
  const {admitted,windows,plan}=automaticVideoRecapAdmission(claim,maximumUsd);
  if(!admitted||!plan)return fail('automatic_video_recap_budget_insufficient');
  const verification=[...plan.checks,...plan.veto.map(group=>group.cost)];
- if(plan.selections.length+1+verification.length>budget.maximumCalls)return fail('automatic_video_recap_budget_insufficient');
+ if(plan.selections.length+verification.length>budget.maximumCalls)return fail('automatic_video_recap_budget_insufficient');
  let spent=0;
  const charged=new Set<string>();
  // The session belongs to this task. Keep the remaining verification budget
@@ -496,13 +482,13 @@ async function videoRecapProposals(claim:AutomaticContentClaim,run:(input:Keywor
  let withheld=0;
  for(const window of windows){
   const selected=await runVideoRecapDraftStage(plan.spanLimit,limit=>videoRecapSpanSelection(claim,window,limit),
-   reserve([...plan.selections.slice(window.index+1),plan.write,...verification]));
+   reserve([...plan.selections.slice(window.index+1),...verification]));
   const selection=selected.value;
   if(!object(selection)||Object.keys(selection).length!==2||selection.readComplete!==true||!Array.isArray(selection.spans)||selection.spans.length>selected.limit)
    return fail('automatic_recap_invalid_draft');
   const spans:string[]=[];
   for(const quote of selection.spans){
-   if(typeof quote!=='string'||quote.trim()!==quote||quote.length<15||quote.length>VIDEO_RECAP_QUOTE_LIMIT||/[?？؟][\s"'’”»）)\]}]*$/u.test(quote)){
+   if(typeof quote!=='string'||quote.trim()!==quote||quote.length<15||quote.length>VIDEO_RECAP_QUOTE_LIMIT||/[?？؟\uD800-\uDFFF]/u.test(quote)||quote.split(/\s+/u).length>38){
     withheld++;continue;
    }
    const offset=window.content.indexOf(quote);
@@ -517,31 +503,17 @@ async function videoRecapProposals(claim:AutomaticContentClaim,run:(input:Keywor
  }
  if(!available.length)return fail('automatic_recap_empty_requires_review');
  const {window,spans}=available[Math.floor(available.length/2)];
- const written=await runVideoRecapDraftStage(spans.length,limit=>videoRecapDraft(claim,window.index,spans.slice(0,limit)),reserve(verification));
- const rows=automaticRecapRows(written.value);
- if(rows.length>written.limit)return fail('automatic_recap_invalid_draft');
- const candidates=new Map<number,RecapPoint>();
- for(const row of rows){
-  if(!object(row)||Object.keys(row).length!==2||typeof row.spanIndex!=='number'||!Number.isSafeInteger(row.spanIndex)
-   ||row.spanIndex<0||row.spanIndex>=written.limit||candidates.has(row.spanIndex)){
-   withheld++;continue;
-  }
+ const shortlist:RecapPoint[]=[];
+ for(const evidenceQuote of spans){
+  const text=evidenceQuote.replace(/[.!。！]$/u,'');
   try{
-   const evidenceQuote=spans[row.spanIndex];
-   const original=validateAutomaticRecap({readComplete:true,highlights:[{text:row.text,evidenceQuote}]},window.content)[0];
-   const point=groundVideoRecapPoint(original);
-   if(!point||point.text.length>RECAP_GENERATED_POINT_CHARACTERS||/[\uD800-\uDFFF]/u.test(point.text)){
-    withheld++;continue;
-   }
-   const supported=point===original?point:validateAutomaticRecap({readComplete:true,highlights:[point]},window.content)[0];
-   candidates.set(row.spanIndex,supported);
+   const [point]=validateAutomaticRecap({readComplete:true,highlights:[{text,evidenceQuote}]},window.content);
+   if(!shortlist.some(saved=>saved.text===point.text))shortlist.push(point);
   }catch(error){
-   if(!(error instanceof AnalysisError)||!['automatic_recap_invalid_draft','automatic_recap_unsupported_draft'].includes(error.code))throw error;
+   if(!(error instanceof AnalysisError)||error.code!=='automatic_recap_unsupported_draft')throw error;
    withheld++;
   }
  }
- const shortlist=[...candidates.entries()].sort(([a],[b])=>a-b).map(([,point])=>point)
-  .filter((point,index,all)=>all.findIndex(other=>other.text===point.text)===index);
  if(!shortlist.length)return fail('automatic_recap_empty_requires_review');
  const verify=async(points:RecapPoint[],window:VideoWindow,stage:string,future:readonly number[],parent?:SettledVideoOutputError):Promise<RecapPoint[]>=>{
   const request=recapVerificationInput(claim,points,stage,window);

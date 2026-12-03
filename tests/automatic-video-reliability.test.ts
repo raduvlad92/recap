@@ -8,7 +8,6 @@ import { analysisRuntimeEnv } from '../netlify/functions/_shared/content-analysi
 import type { KeywordLearningInput } from '../netlify/functions/_shared/keyword-learning';
 import * as learning from '../netlify/functions/_shared/keyword-learning';
 import type { RecapPoint } from '../netlify/functions/_shared/recap-quality';
-import { groundVideoRecapPoint } from '../netlify/functions/_shared/video-recap-grounding';
 import replay from './fixtures/automatic-video-rerun.json';
 
 const env = (name: string) => ({ APP_URL: 'https://example.com', CONTENT_ANALYSIS_WORKER_SECRET: 'f'.repeat(40) })[name];
@@ -16,7 +15,7 @@ const checkedUsd = .001;
 const primary = 'The casing kept the components cool under a sustained workload.';
 const secondary = 'The repair took roughly an hour after the replacement arrived.';
 const tail = 'The final trial found the matching bracket reduced vibration.';
-const makePoint = (quote: string): RecapPoint => ({ text: quote, evidenceQuote: quote });
+const makePoint = (quote: string): RecapPoint => ({ text: quote.replace(/[.!。！]$/u,''), evidenceQuote: quote });
 const settled = (value: unknown): GenerationResult => ({ value, providerId: 'offline-fixture', actualUsd: checkedUsd, observedUsd: checkedUsd });
 type SavedFailure = { value: unknown; validationError: GenerationResult['validationError']; actualUsd: number };
 function fromFailure(saved: SavedFailure): GenerationResult {
@@ -54,8 +53,7 @@ function modelResponse(input: KeywordLearningInput, original: string, quotes = [
   const limit = Number(input.originalKey!.split(':')[5]);
   return settled({ readComplete: true, spans: quotes.filter(quote => prompt.content.includes(quote)).slice(0, limit) });
  }
- expect(prompt.task).toBe('recap_write_takeaways');
- return settled({ readComplete: true, highlights: prompt.spans.map((text: string, spanIndex: number) => ({ spanIndex, text })) });
+ throw new Error('Unexpected extractive recap stage: '+prompt.task);
 }
 function wire(request: KeywordLearningInput) {
  const limits = analysisLimits(analysisRuntimeEnv(() => undefined, request.model, 1, request.originalKey));
@@ -68,53 +66,39 @@ describe('automatic video analysis without paid calls', () => {
  beforeEach(() => vi.stubGlobal('fetch', vi.fn(() => { throw Error('Offline replay attempted network I/O'); })));
  afterEach(() => vi.unstubAllGlobals());
  it.each([
-  ['the named subject', 'This is the Juniper gateway. It has a quad-core chip, more than you would expect in a typical router.',
-   'The Juniper gateway has a quad-core chip.'],
-  ['the answer to a quoted question', 'Will the Zephyr console run PC games locally? No, it can only stream them from a PC.',
-   'The Zephyr console streams PC games from a PC and cannot run them locally.'],
-  ['the availability caveat', 'The Alder printer comes in graphite, aqua and teal. But the manufacturer lists all three colors in limited quantities.',
-   'The Alder printer comes in graphite, aqua and teal, all in limited quantities.'],
-  ['the measurement qualification', 'Formlab lists the Alder printer at plus or minus 0.08 mm XY tolerance. That is the lower limit, not the average.',
-   'The Alder printer’s listed lower limit for XY tolerance is plus or minus 0.08 mm.'],
- ])('carries %s through writing and independent checking', async (_case, evidenceQuote, text) => {
+  ['The Juniper gateway has a quad-core chip.'],
+  ['The Alder printer comes in graphite, aqua and teal, all in limited quantities.'],
+  ['Formlab lists plus or minus 0.08 mm XY tolerance as the lower limit, not the average.'],
+  ['The petition has 185,000 signatures, 9,300 of which include current employees.'],
+ ])('copies the complete statement into the headline and checks its exact quote: %s', async (evidenceQuote) => {
   const content = `Unrelated introduction. ${evidenceQuote} Unrelated closing remarks.`;
   const run = vi.fn(async (input: KeywordLearningInput) => {
    wire(input);
    const prompt = JSON.parse(input.request.prompt);
    if (prompt.task === 'recap_select_spans') {
     expect(prompt.content).toBe(content);
-    expect(prompt.instruction).toContain('name of the actual subject');
-    expect(prompt.instruction).toContain('explicit answer');
-    expect(prompt.instruction).toContain('material qualifications');
+    expect(prompt.instruction).toContain('Include the named subject');
+    expect(prompt.instruction).toContain('full qualifications');
     return settled({ readComplete: true, spans: [evidenceQuote] });
-   }
-   if (prompt.task === 'recap_write_takeaways') {
-    expect(prompt.spans).toEqual([evidenceQuote]);
-    expect(input.request.prompt).not.toContain('Unrelated');
-    return settled({ readComplete: true, highlights: [{ spanIndex: 0, text }] });
    }
    expect(prompt.task).toBe('recap_check');
    expect(prompt.sourceContext.text).toBe(content);
+   expect(prompt.findings[0].text).toBe(makePoint(evidenceQuote).text);
    expect(prompt.findings[0].evidenceSpan).toMatchObject({
-    start: content.indexOf(evidenceQuote), end: content.indexOf(evidenceQuote) + evidenceQuote.length,
+    start:content.indexOf(evidenceQuote),end:content.indexOf(evidenceQuote)+evidenceQuote.length,
    });
-   return settled(verdicts(input, content));
+   return settled(verdicts(input,content));
   });
-  const result = await generateAutomaticContent(claim(content), run);
-  expect(result.proposal?.highlights).toEqual([{ text, evidenceQuote }]);
-  expect(run.mock.calls.map(([input]) => input.request.role)).toEqual(['extractor', 'extractor', 'checker']);
+  const result=await generateAutomaticContent(claim(content),run);
+  expect(result.proposal?.highlights).toEqual([makePoint(evidenceQuote)]);
+  expect(run.mock.calls.map(([input])=>input.request.role)).toEqual(['extractor','checker']);
  });
- it('drops a question without its answer and prevents the writer from replacing a fixed quote', async () => {
-  const question = 'Will the Zephyr console run PC games locally?';
-  const content = `${question} We do not know. ${primary}`;
-  const run = vi.fn(async (input: KeywordLearningInput) => {
-   const prompt = JSON.parse(input.request.prompt);
-   if (prompt.task === 'recap_select_spans') return settled({ readComplete: true, spans: [question, 'Fabricated transcript evidence.', primary] });
-   expect(prompt.task).toBe('recap_write_takeaways');
-   expect(prompt.spans).toEqual([primary]);
-   return settled({ readComplete: true, highlights: [{ spanIndex: 0, text: 'It is unclear if the console runs PC games.', evidenceQuote: question }] });
-  });
-  await expect(generateAutomaticContent(claim(content), run)).rejects.toThrow('automatic_recap_empty_requires_review');
+ it('drops a question and a fabricated quote while keeping a valid extract', async () => {
+  const question='Will the Zephyr console run PC games locally?';
+  const content=`${question} We do not know. ${primary}`;
+  const run=vi.fn(async (input:KeywordLearningInput)=>input.request.role==='extractor'
+   ? settled({readComplete:true,spans:[question,'Fabricated transcript evidence.',primary]}) : modelResponse(input,content));
+  expect((await generateAutomaticContent(claim(content),run)).proposal?.highlights).toEqual([makePoint(primary)]);
   expect(run).toHaveBeenCalledTimes(2);
  });
  it('withholds a correctly bound draft when the unchanged checker finds insufficient support', async () => {
@@ -122,22 +106,22 @@ describe('automatic video analysis without paid calls', () => {
   const run = vi.fn(async (input: KeywordLearningInput) => input.request.role === 'checker'
    ? settled(verdicts(input, source.record.content!, false)) : modelResponse(input, source.record.content!, [primary]));
   await expect(generateAutomaticContent(source, run)).rejects.toThrow('automatic_recap_empty_requires_review');
-  expect(run).toHaveBeenCalledTimes(3);
+  expect(run).toHaveBeenCalledTimes(2);
  });
- it.each(['recap_select_spans', 'recap_write_takeaways'])('retries settled output capacity in %s with one slot', async stage => {
+ it('retries a settled truncated selection with one slot', async () => {
   const source = claim(), calls: KeywordLearningInput[] = [];
   const run = async (input: KeywordLearningInput) => {
    wire(input);
    const prompt = JSON.parse(input.request.prompt);
    const previous = calls.at(-1);
    calls.push(input);
-   if (prompt.task === stage && !input.request.correction) return fromFailure(replay.outputCapacity as SavedFailure);
+   if (prompt.task === 'recap_select_spans' && !input.request.correction) return fromFailure(replay.outputCapacity as SavedFailure);
    if (input.request.correction) expect(input.request.correction).toEqual({ baseKey: previous?.request.key, errorCode: 'analysis_output_capacity' });
    return modelResponse(input, source.record.content!);
   };
   const result = await generateAutomaticContent(source, run);
   expect(result.proposal?.highlights).toEqual([makePoint(primary)]);
-  expect(calls).toHaveLength(4);
+  expect(calls).toHaveLength(3);
  });
  it('retries malformed, settled JSON once with the same schema and cap, then reuses the exact receipts on continuation', async () => {
   expect(() => JSON.parse(replay.invalidJson.value.rawOutput)).toThrow();
@@ -150,7 +134,7 @@ describe('automatic video analysis without paid calls', () => {
   };
   const result = await generateAutomaticContent(source, run);
   expect(await generateAutomaticContent(source, run)).toEqual(result);
-  expect(paid).toHaveLength(4);
+  expect(paid).toHaveLength(3);
   expect(paid[1].request).toMatchObject({ maxOutputTokens: paid[0].request.maxOutputTokens, schema: paid[0].request.schema,
    correction: { baseKey: paid[0].request.key, errorCode: 'analysis_invalid_json' } });
   expect(result.callKeys).toEqual(paid.map(input => input.request.key));
@@ -163,16 +147,16 @@ describe('automatic video analysis without paid calls', () => {
   const source = claim(), calls: KeywordLearningInput[] = [];
   const run = async (input: KeywordLearningInput) => {
    wire(input); calls.push(input);
-   if (calls.length === 3) return fromFailure(replay.outputCapacity as SavedFailure);
+   if (calls.length === 2) return fromFailure(replay.outputCapacity as SavedFailure);
    return modelResponse(input, source.record.content!);
   };
   const result = await generateAutomaticContent(source, run);
-  expect(calls).toHaveLength(5);
-  for (const shard of calls.slice(3)) {
+  expect(calls).toHaveLength(4);
+  for (const shard of calls.slice(2)) {
    expect(JSON.parse(shard.request.prompt).findings).toHaveLength(1);
-   expect(shard.request.correction).toEqual({baseKey: calls[2].request.key, errorCode: 'analysis_output_capacity'});
+   expect(shard.request.correction).toEqual({baseKey: calls[1].request.key, errorCode: 'analysis_output_capacity'});
   }
-  expect(result.callKeys).toHaveLength(5);
+  expect(result.callKeys).toHaveLength(4);
   expect(result.proposal?.highlights).toEqual([makePoint(primary), makePoint(secondary)]);
  });
  it('rechecks a single truncated finding once with a larger in-budget output limit and unchanged evidence', async () => {
@@ -196,7 +180,7 @@ describe('automatic video analysis without paid calls', () => {
   const alwaysTruncated = vi.fn(async (input: KeywordLearningInput) => input.request.role === 'checker'
    ? fromFailure(replay.outputCapacity as SavedFailure) : modelResponse(input, primary, [primary]));
   await expect(generateAutomaticContent(source, alwaysTruncated)).rejects.toThrow('analysis_output_capacity');
-  expect(alwaysTruncated.mock.calls.map(([input]) => input.request.role)).toEqual(['extractor', 'extractor', 'checker', 'checker']);
+  expect(alwaysTruncated.mock.calls.map(([input]) => input.request.role)).toEqual(['extractor', 'checker', 'checker']);
  });
  it('skips the retained oversized transcript before any draft call', async () => {
   const filler = 'A description of the lab and its ordinary work. ';
@@ -238,7 +222,7 @@ describe('automatic video analysis without paid calls', () => {
    }
    expect(covered).toBe(content.length);
   }
-  expect(calls.filter(task=>task==='recap_write_takeaways')).toHaveLength(1);
+  expect(calls).not.toContain('recap_write_takeaways');
   expect(calls.filter(task=>task==='recap_check')).toHaveLength(1);
   expect(result.proposal?.highlights).toEqual([makePoint(tail)]);
  });
@@ -270,37 +254,15 @@ describe('automatic video analysis without paid calls', () => {
  it('does not use the verification reserve on an unexpectedly expensive first draft call', async()=>{
   const source=claim();
   const run=vi.fn(async input=>({...modelResponse(input,source.record.content!),actualUsd:.10,observedUsd:.10}));
-  await expect(generateAutomaticContent(source,run,undefined,{videoBudget:async()=>({maximumUsd:.20,maximumCalls:100})}))
+  await expect(generateAutomaticContent(source,run,undefined,{videoBudget:async()=>({maximumUsd:.19,maximumCalls:100})}))
    .rejects.toThrow('automatic_video_recap_budget_insufficient');
   expect(run).toHaveBeenCalledOnce();
  });
- it.each([
-  ['ACME expects to double next year.', 'We expect to double next year.'],
-  ['Demand rose for NOVA server CPUs.', 'Demand rose for nova server CPUs.'],
-  ['The findings came from Vera Park.', 'The findings came from the research lead.'],
- ])('withholds names that the cited text does not establish: %s', (text,evidenceQuote)=>{
-  expect(groundVideoRecapPoint({text,evidenceQuote})).toBeNull();
- });
- it.each([
-  ['The petition has 9,300 current employees among its 185,000 signatories.',
-   'The petition has 185,000 signatures, 9,300 of which include current employees.'],
-  ['The rebate is 50 dollars.', 'The rebate is up to 50 dollars.'],
- ])('restores a dropped numeric qualification before the verifier: %s',async(text,quote)=>{
-  const run=vi.fn(async input=>{
-   const prompt=JSON.parse(input.request.prompt);
-   if(prompt.task==='recap_write_takeaways')return settled({readComplete:true,highlights:[{spanIndex:0,text}]});
-   if(prompt.task==='recap_check')expect(prompt.findings[0].text).toBe(quote);
-   return modelResponse(input,quote,[quote]);
-  });
-  expect((await generateAutomaticContent(claim(quote),run)).proposal?.highlights).toEqual([makePoint(quote)]);
-  expect(run).toHaveBeenCalledTimes(3);
- });
  it('asks the independent checker to veto a GPU judgment generalized to its maker',async()=>{
-  const quote='In our GPU tests, Acme was not premium in the midrange class.';
-  const content=`Acme makes GPUs and CPUs. ${quote} Its CPUs scored highly.`;
+  const quote='Acme is not premium.';
+  const content=`Speaking only of GPUs, ${quote} Its CPUs scored highly.`;
   const run=vi.fn(async input=>{
    const prompt=JSON.parse(input.request.prompt);
-   if(prompt.task==='recap_write_takeaways')return settled({readComplete:true,highlights:[{spanIndex:0,text:'Acme is not premium.'}]});
    if(prompt.task==='recap_check'){
     expect(prompt.instruction).toContain('extends it to a company or wider subject');
     expect(prompt.sourceContext.text).toBe(content);
@@ -309,7 +271,7 @@ describe('automatic video analysis without paid calls', () => {
    return modelResponse(input,content,[quote]);
   });
   await expect(generateAutomaticContent(claim(content),run)).rejects.toThrow('automatic_recap_empty_requires_review');
-  expect(run).toHaveBeenCalledTimes(3);
+  expect(run).toHaveBeenCalledTimes(2);
  });
  it('keeps an unresolved charge in its original reservation and sends no retry or subsequent job', async () => {
   const source = claim(), saved = replay.chargeHold;
