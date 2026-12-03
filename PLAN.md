@@ -2,7 +2,7 @@
 
 ## Automatic YouTube drafts · 3 December
 
-Release the scoped draft worker after the checked migration and exact-head CI. Reattach the existing reader and three channels. Read back the catch-up and evening import at the approved storage and budget limits, then add a production self-check for the evening import, analysis and morning recap. [Pilot operating gates](docs/tech/VIDEO-DRAFT-GROUNDING-2026-12-02.md#checked-pilot-enablement-3-december-2026)
+Read back the 19:00 UTC import and its analysis admission. The first catch-up used $0.91 of today's $1.00 pilot ceiling, so new inference waits until UTC rollover while ordinary collection proceeds. Verify the candidate that prioritizes takeaways and batches keyword checking through exact-head CI and a replay of the seven saved videos. TC is handling the in-app check for the evening import, analysis and morning recap. [Pilot operating gates](docs/tech/VIDEO-DRAFT-GROUNDING-2026-12-02.md#checked-pilot-enablement-3-december-2026)
 
 ## Source picker and grouped review queue · 3 December
 

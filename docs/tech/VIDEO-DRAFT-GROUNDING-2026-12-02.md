@@ -70,3 +70,21 @@ The native Cloudflare queue uses release-bound sync and claim calls. Reattach th
 At least 300 MB must be free on Supabase's database mount, and the database must be at most 420 MB. The backend checks both before queue work and refreshes the sample during generation. The database also checks its live size before admission. Missing or ambiguous storage data holds work. [Supabase Metrics API](https://supabase.com/docs/guides/observability/metrics)
 
 Before merging the enabling artifact, verify and journal migration `20261203123000` using the checked migration process. After simple read-only deployment checks and checked scope reattachment, inspect the first private drafts, actual catch-up use, per-video costs, checker retention and exact keyword citations. Observe the 19:00 UTC pilot import through ordinary scheduled analysis. The production daily self-check follows that readback.
+
+## Takeaway priority and checker cost, 3 December 2026
+
+The first scheduled catch-up on `1a16b54` produced two takeaways and 45 exact-cited keywords in private review. Both proposed takeaways passed the independent checker and manual review found zero unsupported details. Five of seven tasks completed. One keyword task reached the $0.30 session limit and another reached the $1.00 daily pilot limit. The earlier takeaway task for the GamersNexus case review had its own session and its proposed claim had already been withheld. Total catch-up spend was $0.914251768 with zero unresolved charges.
+
+The scoped queue will claim eligible takeaways first. Keywords for the same video wait while the takeaway is pending or temporarily held by the UTC-day budget. Review, terminal failure and an existing ready recap all satisfy this precedence. Keyword generation still extracts candidates from the original transcript windows. Exact word boundaries determine which candidates can enter the verifier. One checker request judges the shortlisted names with their original passages. It uses the same model, judgments and boundary validation, and all final labels must exactly match their cited text. The takeaway checker separately evaluates each candidate in a small exact transcript window. The independent pass over the full original transcript can still veto any misleading finding. Already-started sessions keep their saved request plan.
+
+| Video ID | Settled production receipts | Prior plan modeled | Candidate modeled | Candidate takeaway slots |
+|---|---:|---:|---:|---:|
+| `6UtaGcy2Q2U` | $0.27 | $0.30 | $0.11 | 1 |
+| `S_heizZNnrc` | $0.24 | $0.32 | $0.12 | 2 |
+| `qo9NYpDJkSo` | $0.42 | $0.30 | $0.12 | 2 |
+| `rowcC_eAUyk` | $0.10 | $0.15 | $0.10 | 2 |
+| `NlZjeaI-GaY` | $0.13 | $0.14 | $0.11 | 2 |
+| `Q4omv56mTnY` | $0.16 | $0.20 | $0.11 | 2 |
+| `x8bz5FTpo-Q` | $0.12 | $0.15 | $0.10 | 2 |
+
+Settled costs include earlier proof and later catch-up receipts from December 3, including cases with unavailable final drafts. The offline comparison prices both request plans with observed billing from the same day's catch-up. Cost estimates are $0.0992–$0.1176 on the candidate. The replay retained all 45 existing exact labels under their saved checker verdicts. It tests evidence retention and request costs. Fresh verdicts on the assembled passages, actual production costs and the number of acceptable new takeaways remain to be observed.

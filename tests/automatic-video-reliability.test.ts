@@ -5,6 +5,7 @@ import { contentHash } from '../src/lib/content-processing';
 import { assertAutomaticRecapVerifierCapacity, automaticVideoRecapAdmission, createAutomaticContentWorker, createAutomaticLearningCaller, generateAutomaticContent, type AutomaticContentClaim } from '../netlify/functions/_shared/automatic-content';
 import { analysisLimits, conservativeCallUsd, type GenerationResult } from '../netlify/functions/_shared/content-analysis-model';
 import { analysisRuntimeEnv } from '../netlify/functions/_shared/content-analysis-runtime';
+import { VIDEO_KEYWORD_BATCH_PLAN } from '../netlify/functions/_shared/automatic-video-keywords';
 import type { KeywordLearningInput } from '../netlify/functions/_shared/keyword-learning';
 import * as learning from '../netlify/functions/_shared/keyword-learning';
 import { recapEvidence, repairRecapVerificationOffsets, validateRecapVerification, type RecapPoint } from '../netlify/functions/_shared/recap-quality';
@@ -94,6 +95,53 @@ describe('automatic video analysis without paid calls', () => {
   else expect(store.finish).toHaveBeenNthCalledWith(1,recap,null,'automatic_recap_empty_requires_review');
   expect(store.finish).toHaveBeenNthCalledWith(2,keywords,
     expect.objectContaining({proposals:[expect.objectContaining({label:'Alderbox'})]}));
+ });
+ it('checks one exact local window per focused takeaway and keeps the full-transcript veto',async()=>{
+  const content='Introductory background. '.repeat(350)+primary+' '+secondary+' Background review notes. '.repeat(350);
+  const atomic:string[]=[];
+  const vetoed:Array<{start:number;text:string}>=[];
+  const output=await generateAutomaticContent(claim(content),async input=>{
+   const prompt=JSON.parse(input.request.prompt);
+   if(prompt.task==='recap_check'){
+    expect(prompt.findings).toHaveLength(1);
+    const {start,text}=prompt.sourceContext;
+    expect(content.slice(start,start+text.length)).toBe(text);
+    expect(text.length).toBeLessThan(1250);
+    atomic.push(prompt.findings[0].text);
+   }
+   if(prompt.task==='recap_veto'){
+    vetoed.push(prompt.sourceContext);
+    expect(prompt.findings).toEqual([primary,secondary]);
+    return settled({sourceHash:input.sourceHash,readComplete:true,clear:[true,false]});
+   }
+   return modelResponse(input,content);
+  },undefined,{videoBudget:async()=>({maximumUsd:.30,maximumCalls:100,focused:true})});
+  expect(atomic).toEqual([primary,secondary]);
+  expect(vetoed[0].start).toBe(0);
+  expect(vetoed.at(-1)!.start+vetoed.at(-1)!.text.length).toBe(content.length);
+  expect(vetoed.every(({start,text},index)=>content.slice(start,start+text.length)===text
+   &&(index===0||start<=vetoed[index-1].start+vetoed[index-1].text.length))).toBe(true);
+  expect(output.proposal?.highlights).toEqual([makePoint(primary)]);
+ });
+ it('batches keyword judgments once across exact passages and excludes unbound names before the checker',async()=>{
+  const content='Alderbox was announced. '+'ordinary supporting context. '.repeat(500)+'BrambleDock is shipping. Nova\nPay was a sponsor.';
+  const source=claim(content,'keywords');
+  const check=vi.fn(({content:passages,candidates}:{content:string;candidates:Array<{name:string;candidateIndex:number}>})=>{
+   expect(passages.split('\n[… omitted transcript text …]\n').every(passage=>content.includes(passage))).toBe(true);
+   expect(candidates.map(candidate=>candidate.name)).toEqual(expect.arrayContaining(['Alderbox','BrambleDock']));
+   expect(candidates.map(candidate=>candidate.name)).not.toContain('Nova Pay');
+   expect(candidates.map(candidate=>candidate.name)).not.toContain('Fabricated Name');
+   return settled({readComplete:true,verdicts:candidates.map(({candidateIndex,name})=>
+    [candidateIndex,0,['Alderbox','BrambleDock'].includes(name)?0:2]),missingNames:[]});
+  });
+  const output=await generateAutomaticContent(source,async input=>{
+   wire(input);
+   expect(input.originalKey).toContain(VIDEO_KEYWORD_BATCH_PLAN);
+   if(input.request.role==='checker')return check(JSON.parse(input.request.prompt.slice(input.request.prompt.lastIndexOf('\n')+1)));
+   return settled({names:['Alderbox','BrambleDock','Fabricated Name','Nova Pay'],uncertainNames:[]});
+  },undefined,{combinedVideoKeywords:true});
+  expect(check).toHaveBeenCalledOnce();
+  expect(output.proposals?.map(row=>row.label)).toEqual(['Alderbox','BrambleDock']);
  });
  it.each([
   ['the named subject', 'This is the Juniper gateway. It has a quad-core chip, more than you would expect in a typical router.',

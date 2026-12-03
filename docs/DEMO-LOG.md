@@ -1,5 +1,9 @@
 # Demo and evidence log
 
+## 3 December 2026 · First scheduled automatic drafts
+
+Both Workers served `1a16b54` at 100%, with checkpoint `144261683291` complete. The checked scope reattached at epoch 21, and the 13:00 UTC collection frame finished without errors. The ordinary catch-up delivered two checked takeaways and 45 exact keyword drafts to private review. It settled $0.91, leaving less headroom than the next reservation requires in today's pilot limit. All storage gates passed. [Release and replay evidence](tech/VIDEO-DRAFT-GROUNDING-2026-12-02.md#takeaway-priority-and-checker-cost-3-december-2026)
+
 ## 3 December 2026 · Automatic video proof and offline enablement verification
 
 Both production Workers served `1144375` on epoch 20 after checked scope reattachment. The noon hourly frame completed without errors. The three-video proof closed at 12:05 UTC with $0.34 settled, three of four proposals retained, zero unsupported details in manual review, and 15 exact-cited keyword labels each for ShortCircuit and TechLinked. GamersNexus keyword analysis had not started when the checker withheld its takeaway. The offline automatic-worker replay verified that a withheld takeaway does not stop the separate keyword task. [Proof and release scope](tech/VIDEO-DRAFT-GROUNDING-2026-12-02.md#checked-pilot-enablement-3-december-2026)

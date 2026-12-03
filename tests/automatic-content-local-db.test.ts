@@ -124,8 +124,23 @@ describe.skipIf(!available)('automatic new-content drafts, disposable PostgreSQL
   expect(sql('select count(*) from public.reader_content_analysis_calls')).toBe('10');
   expect(pilotClaim()).toEqual({claimed:false,reason:'analysis_daily_budget_exhausted'});
  });
- it('serializes competing scoped reservations against the same daily budget',async()=>{
+ it('prioritizes pilot recaps and holds each keyword task until its recap is terminal',()=>{
   installPilot();pilotSync();
+  const first=pilotClaim();
+  expect(first).toMatchObject({claimed:true,task:{update_id:'automatic-video',task:'recap'}});
+  expect(pilotClaim()).toEqual({claimed:false});
+  finish(first,null,'automatic_recap_empty_requires_review');
+  addVideo('second-pilot-video');pilotSync();
+  const second=pilotClaim();
+  expect(second).toMatchObject({claimed:true,task:{update_id:'second-pilot-video',task:'recap'}});
+  const keywords=pilotClaim();
+  expect(keywords).toMatchObject({claimed:true,task:{update_id:'automatic-video',task:'keywords'}});
+  expect(pilotClaim()).toEqual({claimed:false});
+  finish(second,null,'analysis_daily_budget_exhausted');
+  expect(pilotClaim()).toEqual({claimed:false});
+ });
+ it('serializes competing scoped reservations against the same daily budget',async()=>{
+  installPilot();addVideo('second-pilot-video');pilotSync();
   const first=pilotClaim(),second=pilotClaim();
   expect(first.claimed && second.claimed).toBe(true);
   seedPilotSpend(false,'0 seconds',Array(9).fill(.09));
