@@ -110,6 +110,21 @@ describe('automatic video analysis without paid calls', () => {
   await expect(generateAutomaticContent(source, run)).rejects.toThrow('automatic_recap_empty_requires_review');
   expect(run).toHaveBeenCalledTimes(2);
  });
+ it('keeps the GamersNexus thermal assessment without inventing fan placement', async () => {
+  const thermalQuote = "For the K95 3D, as we're looking at it today, the biggest thing that I want to point out as we get into this is air circulation. It does pretty okay for thermals actually overall.";
+  const clipped = thermalQuote + " But there's one thing to consider, which is that the depth of the side intake fans, which is going to be your primary fans feeding the CPU. It's pretty far in away from the actual";
+  const content = clipped + " outside of the case and it's not a chamber where it's only air going into those fans.";
+  const unsupported = "The K95 3D's side intake fans are set pretty far in from the front.";
+  const run = vi.fn(async (input: KeywordLearningInput) => {
+   const prompt = JSON.parse(input.request.prompt);
+   if (prompt.task === 'recap_select_spans') return settled({ readComplete: true, spans: [clipped, unsupported, thermalQuote] });
+   expect(prompt.task).toBe('recap_check');
+   expect(prompt.findings.map((finding: { text: string }) => finding.text)).toEqual([makePoint(thermalQuote).text]);
+   return modelResponse(input, content);
+  });
+  expect((await generateAutomaticContent(claim(content), run)).proposal?.highlights).toEqual([makePoint(thermalQuote)]);
+  expect(run).toHaveBeenCalledTimes(2);
+ });
  it('replays the Q4omv56mTnY quote-only verdict with no redundant checker spans', () => {
   const evidenceQuote=". I could listen to music like this. It's pretty pretty healthy mix. Honestly, the the bass isn't like I you know, I think I would like a little bit more bass. Uh but there's I feel like there's a healthy amount.";
   const text='The reviewer finds a healthy amount of bass but would like a little bit more.';
