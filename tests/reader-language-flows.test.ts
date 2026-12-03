@@ -107,7 +107,12 @@ describe('reader and daily interface language flows', () => {
     expect(fetch).not.toHaveBeenCalled();
   });
   it.each(languages)('localizes stored daily statuses, dates and counts while keeping evidence exact ($id)', ({ id }) => {
-    const item = briefing(), before = JSON.stringify(item), t = translator(id);
+    const item = briefing();
+    item.snapshot.coverage.sources.push({
+      sourceId: 'synthetic-social', sourceName: 'An original account name', platform: 'X',
+      state: 'unknown', checkedAt: null, reason: 'freshness_check_unavailable',
+    });
+    const before = JSON.stringify(item), t = translator(id);
     const h = harness(DailyBriefingPanel, { locale: id as string, timezone: 'America/Los_Angeles' }, id, [page(item), item]);
     const html = markup(h.render(), id);
     expect(html).toContain(escaped(t('statusPartial')));
@@ -119,7 +124,11 @@ describe('reader and daily interface language flows', () => {
     expect(html).toContain(escaped(item.snapshot.notice)); expect(html).toContain(escaped(item.snapshot.topics[0].title));
     expect(html).toContain(escaped(item.snapshot.topics[0].points[0].text));
     expect(html).toContain(escaped(item.snapshot.topics[0].points[0].citations[0].evidenceQuote));
-    expect(html).toContain('exact_original_reason'); expect(html).not.toContain('<script>');
+    expect(html).toContain(escaped(t('coverageChecked', { checked: 0, total: 1 })));
+    expect(html).toContain(escaped(t('coverageNotCollectedCount', { count: 1 })));
+    expect(html).toContain(escaped(t('coverageNotCollected')));
+    expect(html).not.toContain('exact_original_reason'); expect(html).not.toContain('freshness_check_unavailable');
+    expect(html).not.toContain('<script>');
     expect(html).not.toContain('<details open'); expect(html).toContain('class="daily-briefing-toolbar"');
     expect(JSON.stringify(item)).toBe(before); expect(fetch).not.toHaveBeenCalled();
   });
