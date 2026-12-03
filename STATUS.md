@@ -2,6 +2,8 @@
 
 ## Current production checkpoint · 3 December
 
+Video draft proof on `1144375` kept three of four proposals. All kept claims passed manual source review. The checker withheld one unsupported fan-placement detail. The wave spent $0.34 and published nothing. The PM approved enablement of private automatic drafts for the same three YouTube channels. The enablement candidate still needs a checked migration and release, scope reattachment and first-draft readback. [Proof and operating gates](docs/tech/VIDEO-DRAFT-GROUNDING-2026-12-02.md#checked-pilot-enablement-3-december-2026)
+
 The source picker and grouped review queue shipped together in [PR #78](https://github.com/raduvlad92/recap/pull/78). Cloudflare served `004b56c` on active epoch 16, and the same three-channel collection scope was reattached with its existing allowance. A signed-in check verified studio, person and channel coverage and a pasted link that stayed unsaved. [Release evidence](docs/tech/train-reintegration-2026-12-02.md#3-december-production-readback)
 
 The approved backlog operation recovered from the storage stop and completed in 74 guarded transactions. It approved 2,725 keywords, rejected 45 empty keyword drafts and individually rejected 17 empty recap drafts. Pending fell from 4,241 to 1,454. The December 2 held recap is still pending. [Backlog evidence](docs/tech/train-reintegration-2026-12-02.md#backlog-recovery-result)

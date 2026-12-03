@@ -57,6 +57,15 @@ describe('Cloudflare release coordination without business execution', () => {
     expect(stop.priorDailyBriefing).toBe('true');
     expect(stop.policy).toEqual({ ...flags, HOURLY_COLLECTION_ENABLED: 'true' });
   });
+  it('enables pilot video analysis only for an active release and verifies the previous flag', () => {
+    const { artifact, snapshot } = fixture();
+    const plan = planRelease({ ...artifact, ownerPilotVideoAnalysis:true }, snapshot);
+    expect(plan.blockers).toEqual([]);
+    expect(plan.priorAutomaticContent).toBe('false');
+    expect(plan.policy).toEqual({...flags,AUTOMATIC_CONTENT_ENABLED:'true'});
+    expect(() => planRelease({ ...artifact, mode:'shadow', ownerPilotVideoAnalysis:true }, snapshot))
+      .toThrow('invalid_owner_video_analysis_policy');
+  });
   it('orders pause/drain/upload/transfer/promotion/readback/resume and retains held work', async () => {
     const { plan, snapshot } = fixture(), p = ports(snapshot);
     const result = await runRelease(plan, p.api, p.save);

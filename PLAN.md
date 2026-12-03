@@ -1,5 +1,9 @@
 # Tracked implementation and validation plan
 
+## Automatic YouTube drafts · 3 December
+
+Release the scoped draft worker after the checked migration and exact-head CI. Reattach the existing reader and three channels. Read back the catch-up and evening import at the approved storage and budget limits, then add a production self-check for the evening import, analysis and morning recap. [Pilot operating gates](docs/tech/VIDEO-DRAFT-GROUNDING-2026-12-02.md#checked-pilot-enablement-3-december-2026)
+
 ## Source picker and grouped review queue · 3 December
 
 The checked release is serving `004b56c`. Continue the scheduled owner cutoff readbacks. The owner-approved backlog operation is complete. TA can rebase the combined collection and analysis branch onto main. Before its proof wave, the PM needs the expected added rows multiplied by average snapshot size. The storage hold remains in place for other bulk writes. [Release and handoff evidence](docs/tech/train-reintegration-2026-12-02.md#3-december-production-readback)

@@ -5,6 +5,7 @@ import { contentHash } from '../src/lib/content-processing';
 import { AnalysisError, type GenerationResult } from '../netlify/functions/_shared/content-analysis-model';
 import type { KeywordLearningInput } from '../netlify/functions/_shared/keyword-learning';
 import * as learning from '../netlify/functions/_shared/keyword-learning';
+import { withHostRuntime } from '../netlify/functions/_shared/host-runtime';
 import { automaticContentRuntimeAllowed, automaticContentWorkerAuthorized, createAutomaticContentStore, createAutomaticContentWorker, createAutomaticLearningCaller, dispatchAutomaticContent,
  generateAutomaticContent as generateContent, validateAutomaticRecap, type AutomaticContentClaim } from '../netlify/functions/_shared/automatic-content';
 
@@ -297,6 +298,29 @@ describe('automatic content review bridge, isolated model fixtures only',()=>{
   const rpc=vi.fn().mockResolvedValue({data:null,error:null}),store=createAutomaticContentStore({rpc} as never);
   await store.claim();await store.finish(claim(),null,'analysis_budget_exhausted');
   expect(rpc.mock.calls).toEqual([['claim_automatic_content_task',{p_lease_seconds:900}],['finish_automatic_content_task',{p_task_id:'automatic-fixture',p_lease_token:'lease-fixture',p_result:null,p_error_code:'analysis_budget_exhausted'}]]);
+ });
+ it('routes native pilot work to release-bound sync and claim calls',async()=>{
+  const release='a'.repeat(40);
+  const rpc=vi.fn().mockResolvedValue({data:{claimed:false,synchronized:0},error:null});
+  const store=createAutomaticContentStore({rpc} as never,release);
+  await store.sync();
+  await expect(store.claim()).resolves.toBeNull();
+  expect(rpc.mock.calls).toEqual([
+   ['sync_automatic_video_pilot',{p_release:release}],
+   ['claim_automatic_video_pilot_task',{p_lease_seconds:900,p_release:release}],
+  ]);
+ });
+ it('admits only the private native invocation and holds before sync if storage is unavailable',async()=>{
+  const release='a'.repeat(40);
+  const env=(name:string)=>name==='HOSTING_MODE'?'active':name==='RELEASE_SHA'?release:configuredEnv(name);
+  const call=vi.fn(),storageAllowed=vi.fn().mockResolvedValue(false);
+  const store={sync:vi.fn(),claim:vi.fn(),finish:vi.fn()};
+  const worker=createAutomaticContentWorker({env,store,call,storageAllowed});
+  expect(await worker()).toMatchObject({enabled:false});
+  expect(storageAllowed).not.toHaveBeenCalled();
+  expect(await withHostRuntime({env,automaticVideoPilotRelease:release},worker)).toMatchObject({admission:'pilot_storage_hold'});
+  expect(store.sync).not.toHaveBeenCalled();
+  expect(call).not.toHaveBeenCalled();
  });
  it('normalizes a native no-work claim and rejects a malformed success before a task can finish',async()=>{
   const rpc=vi.fn().mockResolvedValueOnce({data:{claimed:false},error:null}).mockResolvedValueOnce({data:{claimed:true},error:null}),store=createAutomaticContentStore({rpc} as never);

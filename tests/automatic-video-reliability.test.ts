@@ -67,6 +67,34 @@ function wire(request: KeywordLearningInput) {
 describe('automatic video analysis without paid calls', () => {
  beforeEach(() => vi.stubGlobal('fetch', vi.fn(() => { throw Error('Offline replay attempted network I/O'); })));
  afterEach(() => vi.unstubAllGlobals());
+ it.each([0,1])('continues to exact keywords when only %s of two takeaway candidates survive', async kept => {
+  const content = primary + '\n' + secondary + '\nAlderbox partnered with Nova\nPay for a demo.';
+  const recap = claim(content);
+  const keywords = claim(content,'keywords');
+  const store = {
+   sync:vi.fn().mockResolvedValue({synchronized:2}),
+   claim:vi.fn().mockResolvedValueOnce(recap).mockResolvedValueOnce(keywords).mockResolvedValue(null),
+   finish:vi.fn().mockResolvedValue(null),
+  };
+  const call = async (input:KeywordLearningInput) => {
+   if(input.originalKey?.startsWith('automatic-video:v1:recap:')){
+    if(JSON.parse(input.request.prompt).task!=='recap_check')return modelResponse(input,content);
+    const refused=verdicts(input,content,false);
+    if(kept)refused.verdicts[0]=verdicts(input,content).verdicts[0];
+    return settled(refused);
+   }
+   if(input.request.role==='extractor')return settled({names:['Alderbox','Nova Pay'],uncertainNames:[]});
+   const {candidates} = JSON.parse(input.request.prompt.slice(input.request.prompt.lastIndexOf('\n')+1));
+   return settled({readComplete:true,verdicts:candidates.map(({candidateIndex}: {candidateIndex:number})=>[candidateIndex,0,0]),missingNames:[]});
+  };
+  const stats = await createAutomaticContentWorker({env,store,call})();
+  expect(stats).toMatchObject({queuedForReview:kept+1,blocked:kept?0:1});
+  if(kept)expect(store.finish).toHaveBeenNthCalledWith(1,recap,
+    expect.objectContaining({proposal:{highlights:[makePoint(primary)]}}));
+  else expect(store.finish).toHaveBeenNthCalledWith(1,recap,null,'automatic_recap_empty_requires_review');
+  expect(store.finish).toHaveBeenNthCalledWith(2,keywords,
+    expect.objectContaining({proposals:[expect.objectContaining({label:'Alderbox'})]}));
+ });
  it.each([
   ['the named subject', 'This is the Juniper gateway. It has a quad-core chip, more than you would expect in a typical router.',
    'The Juniper gateway has a quad-core chip.'],
