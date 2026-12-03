@@ -224,6 +224,7 @@ function recapVerificationInput(claim:AutomaticContentClaim,findings:RecapPoint[
  if(!window)return input;
  const prompt=JSON.parse(input.request.prompt);
  prompt.instruction+=' Use as few distinct atoms and exact supporting spans as possible. Keep each explanation brief.';
+ prompt.instruction+=' The server independently checks the exact bound quote and its offset. If an atom is entailed by that quote, set supportBasis to quote. You may return an empty supportingSpans array instead of repeating positions for the attached quote. If the quote does not support an atom, set insufficient or contradicted. Do not treat the presence of a bound quote as entailment.';
  prompt.instruction+=' Every named company, product, or person in the claim must appear verbatim in its own quote. Context cannot identify an unnamed speaker or expand a transcription into a product name. Each number must preserve the complete quoted quantifier, unit and subset, including phrases like up to, of which and include. Treat a judgment about a product, lineup, test or division as insufficient if the claim extends it to a company or wider subject. Check adjacent and later context for the actual scope. A quote calling AMD not premium in a discussion only of GPUs does not support a judgment about AMD as a whole.';
  prompt.sourceContext.start=window.start;
  if(window.content!==content){
@@ -336,7 +337,7 @@ const VIDEO_RECAP_SPANS_PER_WINDOW=3;
 const VIDEO_RECAP_QUOTE_LIMIT=RECAP_GENERATED_POINT_CHARACTERS;
 const VIDEO_RECAP_MAXIMUM_USD=.30;
 const VIDEO_RECAP_CALL_RESERVATION_USD=.10;
-const VIDEO_RECAP_BUDGET_VERSION=2;
+const VIDEO_RECAP_BUDGET_VERSION=3;
 type VideoWindow=ReturnType<typeof planKeywordProductionChunks>[number];
 
 export async function readVideoRecapBudget(db:DB,claim:AutomaticContentClaim):Promise<VideoRecapBudget|null>{
@@ -517,9 +518,14 @@ async function videoRecapProposals(claim:AutomaticContentClaim,run:(input:Keywor
  if(!shortlist.length)return fail('automatic_recap_empty_requires_review');
  const verify=async(points:RecapPoint[],window:VideoWindow,stage:string,future:readonly number[],parent?:SettledVideoOutputError):Promise<RecapPoint[]>=>{
   const request=recapVerificationInput(claim,points,stage,window);
+  const bindings=points.map((point,index)=>{
+   const {evidenceSpan}=recapEvidence(point,content,claim.task.content_hash,index);
+   return evidenceSpan.start>=window.start&&evidenceSpan.end<=window.end?evidenceSpan:undefined;
+  });
+  const checked=(value:unknown)=>validateRecapVerification(repairRecapVerificationOffsets(value,points),points,content,claim.task.content_hash,bindings);
   try{
    const result=await runVideoCall(parent?videoRecovery(parent,request,stage):request,reserve(future));
-   return validateRecapVerification(repairRecapVerificationOffsets(result.value,points),points,content,claim.task.content_hash)
+   return checked(result.value)
     .filter(verdict=>verdict.supported).sort((a,b)=>a.index-b.index).map(verdict=>points[verdict.index]);
   }catch(error){
    if(!(error instanceof SettledVideoOutputError)||error.failure!=='analysis_output_capacity')throw error;
@@ -534,7 +540,7 @@ async function videoRecapProposals(claim:AutomaticContentClaim,run:(input:Keywor
     if(!expanded)throw error;
     const retry=videoRecovery(error,request,stage+':expanded',{...unchanged,maxOutputTokens:expanded});
     const result=await runVideoCall(retry,reserve(future));
-    return validateRecapVerification(repairRecapVerificationOffsets(result.value,points),points,content,claim.task.content_hash)
+    return checked(result.value)
      .filter(verdict=>verdict.supported).map(verdict=>points[verdict.index]);
    }
    const remaining=recapVerificationInput(claim,points.slice(1),stage+':1',window);

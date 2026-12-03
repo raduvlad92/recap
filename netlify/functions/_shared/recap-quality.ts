@@ -7,6 +7,7 @@ import { planKeywordProductionChunks } from './keyword-production';
 export const RECAP_QUALITY_CONTRACT = 'automatic-recap-atomic-v2';
 export const RECAP_GENERATED_POINT_CHARACTERS = 240;
 export interface RecapPoint { text:string; evidenceQuote:string }
+export interface RecapEvidenceSpan { unit:'utf16'; start:number; end:number; quoteHash:string; passageId:string }
 export interface RecapCorrectionAdmission { sourceHash:string; contractVersion:typeof RECAP_QUALITY_CONTRACT; remainingUsd:number; remainingCalls:number; completedStages?:string[] }
 export interface VideoRecapBudget { maximumUsd:number; maximumCalls:number }
 export interface RecapQualityOptions { legacyVideoSession?:boolean; baseAdmission?:()=>Promise<RecapCorrectionAdmission|null>; correctionAdmission?:()=>Promise<RecapCorrectionAdmission|null>; videoBudget?:()=>Promise<VideoRecapBudget|null> }
@@ -34,7 +35,8 @@ export function planAutomaticRecap(record:SourceUpdate) {
 export function recapEvidence(point:RecapPoint,content:string,sourceHash:string,index:number){
  const start=content.indexOf(point.evidenceQuote);if(start<0||contentHash(content)!==sourceHash)return fail();
  const end=start+point.evidenceQuote.length,quoteHash=hash(point.evidenceQuote);
- return {index,...point,evidenceSpan:{unit:'utf16',start,end,quoteHash,passageId:hash(sourceHash+':'+start+':'+end+':'+quoteHash)}};
+ const evidenceSpan:RecapEvidenceSpan={unit:'utf16',start,end,quoteHash,passageId:hash(sourceHash+':'+start+':'+end+':'+quoteHash)};
+ return {index,...point,evidenceSpan};
 }
 
 export function recapVerificationSchema(count:number){
@@ -46,18 +48,25 @@ export function recapVerificationSchema(count:number){
 /** This checks binding, complete claim coverage and quote-only supporting
  * spans. Entailment itself remains an independent model judgment, never proof
  * of external truth or owner publication approval. Any negative atom wins. */
-export function validateRecapVerification(value:unknown,points:RecapPoint[],content:string,sourceHash:string):RecapVerdict[]{
+export function validateRecapVerification(value:unknown,points:RecapPoint[],content:string,sourceHash:string,bindings?:readonly (RecapEvidenceSpan|undefined)[]):RecapVerdict[]{
  if(contentHash(content)!==sourceHash||!object(value)||!exact(value,['sourceHash','readComplete','verdicts'])||value.sourceHash!==sourceHash||value.readComplete!==true||!Array.isArray(value.verdicts)||value.verdicts.length!==points.length)return fail();
  const seen=new Set<number>();
  return value.verdicts.map(raw=>{
   if(!object(raw)||!exact(raw,['index','quoteHash','status','wholeClaimSupported','contextConflict','reason','atoms'])||!integer(raw.index)||raw.index<0||raw.index>=points.length||seen.has(raw.index)||!status(raw.status)||typeof raw.wholeClaimSupported!=='boolean'||typeof raw.contextConflict!=='boolean'||typeof raw.reason!=='string'||!raw.reason.trim()||raw.reason.length>4000||!Array.isArray(raw.atoms)||raw.atoms.length<1||raw.atoms.length>12)return fail();
   seen.add(raw.index);const point=points[raw.index],quote=point.evidenceQuote;
   if(!content.includes(quote)||raw.quoteHash!==hash(quote))return fail();
+  // A caller-supplied passage is evidence only after binding it to this
+  // quote, source revision and exact UTF-16 offsets. The checker still has
+  // to entail every atom from that quote and clear the context veto.
+  const binding=bindings?.[raw.index];
+  const quoteBound=!!binding&&binding.unit==='utf16'&&integer(binding.start)&&integer(binding.end)
+   &&binding.start>=0&&binding.end>binding.start&&binding.end===binding.start+quote.length&&content.slice(binding.start,binding.end)===quote
+   &&binding.quoteHash===raw.quoteHash&&binding.passageId===hash(sourceHash+':'+binding.start+':'+binding.end+':'+raw.quoteHash);
   const covered=new Uint8Array(point.text.length);let entailed=true,contradicted=raw.status==='contradicted';
   for(const atom of raw.atoms){
    if(!object(atom)||!exact(atom,['start','end','text','status','supportBasis','supportingSpans'])||!integer(atom.start)||!integer(atom.end)||atom.start<0||atom.end<=atom.start||atom.end>point.text.length||atom.text!==point.text.slice(atom.start,atom.end)||!status(atom.status)||!['quote','context','unknown'].includes(String(atom.supportBasis))||!Array.isArray(atom.supportingSpans)||atom.supportingSpans.length>8)return fail();
    covered.fill(1,atom.start,atom.end);if(atom.status==='contradicted')contradicted=true;
-   if(atom.status!=='entailed'||atom.supportBasis!=='quote'||!atom.supportingSpans.length)entailed=false;
+   if(atom.status!=='entailed'||atom.supportBasis!=='quote'||(!atom.supportingSpans.length&&!quoteBound))entailed=false;
    const spans=new Set<string>();
    for(const span of atom.supportingSpans){
     if(!object(span)||!exact(span,['start','end','text'])||!integer(span.start)||!integer(span.end)||span.start<0||span.end<=span.start||span.end>quote.length||span.text!==quote.slice(span.start,span.end)||spans.has(span.start+':'+span.end))return fail();

@@ -87,7 +87,9 @@ describe('automatic video analysis without paid calls', () => {
    expect(prompt.findings[0].evidenceSpan).toMatchObject({
     start:content.indexOf(evidenceQuote),end:content.indexOf(evidenceQuote)+evidenceQuote.length,
    });
-   return settled(verdicts(input,content));
+   const result=verdicts(input,content);
+   for(const verdict of result.verdicts)for(const atom of verdict.atoms)atom.supportingSpans=[];
+   return settled(result);
   });
   const result=await generateAutomaticContent(claim(content),run);
   expect(result.proposal?.highlights).toEqual([makePoint(evidenceQuote)]);
