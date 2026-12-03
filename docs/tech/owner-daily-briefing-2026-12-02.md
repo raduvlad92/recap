@@ -49,6 +49,18 @@ At 21:05:50 UTC, nine native five-minute briefing frames had completed, with zer
 - The saved coverage split was three partial, 18 blocked and 18 unknown. The input held zero updates and approved findings. There were no updates before the 2 December 20:10:29 UTC enrollment floor and no topic citations to check.
 - Read-only ledger checks found zero source reservations and model calls during the frame. The briefing incurred $0 in provider fees.
 
+### Owner reader readback
+
+The authenticated Today view displayed **December 3, 2026 · Awaiting review** at both 1440 px and 390 px. The owner API returned HTTP 200 for the saved snapshot. The unpublished snapshot is visible to the owner. The page and briefing panel fit both viewports, including expanded coverage on mobile.
+
+The reader showed **Coverage · 0/39 sources checked · Partial**. The denominator included 21 YouTube sources, 10 X sources, and eight Instagram sources. Expanded coverage exposed the internal values `freshness_check_unavailable` and `provider_channel_outside_scope`. The reader should show **0 of 21 sources fully checked** and **18 not collected for V1**, with plain-language source statuses in the details.
+
+The check used one 240-second owner sign-in ticket under the Mac’s heavy-slot guard. Clerk consumed the single-use ticket, and the isolated QA session was confirmed revoked. The app issued zero write requests during the readback. The screenshots are cropped to the recap panel.
+
+![Owner recap at a 1440 px viewport](evidence/owner-recap-awaiting-review-1440-2026-12-03.png)
+
+![Owner recap at a 390 px viewport](evidence/owner-recap-awaiting-review-390-2026-12-03.png)
+
 Use the native five-minute frame key and processing timestamps, the enrolled reader’s exact logical date and cutoff, and the shared job/snapshot ID when recording each result. A quiet day needs at least one followed source, complete checks, and zero updates. Awaiting-review and failed snapshots remain visible with their source coverage and no publication timestamp. A ready or partial published recap needs source-bound evidence and original links for each of its one to five topics. Record missing or late dates explicitly.
 
 Flow 9’s 72-hour observation begins when lane TA’s flows 3 and 4 are live. An awaiting-review or failed snapshot proves transport only if the scheduled frame and snapshot match and meet the deadline. The prior [#60 plan](https://github.com/raduvlad92/recap/pull/60) contains the separate paid-scope assumptions. This pilot does not require that paid scope for delivery.
