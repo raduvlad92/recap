@@ -1,6 +1,6 @@
 import { retryKnownApifyRead } from './provider-read-retry';
 import { fetchNoRedirect } from './fetch-no-redirect';
-import { DISCOVERY_ITEMS, DISCOVERY_MAX_USD, discoveryWindowStart, exactPublicationTimestamp } from './youtube-discovery';
+import { DISCOVERY_ITEMS, DISCOVERY_MAX_USD, discoveryWindowStart, exactPublicationTimestamp, isYouTubeUploadTarget, type YouTubeUploadTarget } from './youtube-discovery';
 import { classifyProviderVideoFormat, videoFormatFields, youtubeVideoId } from '../../../src/lib/video-format';
 import { createHash } from 'node:crypto';
 import youtubeReview from '../../../actors/tech-collector/providers/youtube-reviewed-metadata.json';
@@ -179,12 +179,25 @@ export async function startYouTubeMetadata(source: Source, userId: string, env: 
   return { status: 'running', jobToken, providerRunId: runId, message: 'Collecting only checked video metadata; saved source text is preserved.' };
 }
 
+function discoveryTargetDates(targets: readonly YouTubeUploadTarget[]): Map<string, string> {
+  if (!Array.isArray(targets) || targets.length < 1 || targets.length > DISCOVERY_ITEMS || !targets.every(isYouTubeUploadTarget)) {
+    throw new CollectionError(400, 'invalid_job', 'A bounded list of exact RSS uploads is required.');
+  }
+  const dates = new Map(targets.map(target => [target.videoId, target.publishedAt]));
+  if (dates.size !== targets.length) throw new CollectionError(400, 'invalid_job', 'The RSS upload list contains duplicates.');
+  return dates;
+}
+
 /** Channel discovery is a separate paid scope, never a caption-job identity. */
-export async function startYouTubeDiscovery(source: Source, channelId: string, day: string, userId: string, env: Env, fetcher: Fetcher = fetch, acknowledge?: AcknowledgeApifyRun): Promise<{ providerRunId: string }> {
+export async function startYouTubeDiscovery(source: Source, channelId: string, day: string, userId: string, env: Env, fetcher: Fetcher = fetch, acknowledge?: AcknowledgeApifyRun, targets?: readonly YouTubeUploadTarget[]): Promise<{ providerRunId: string }> {
   const config = requireConfig(env, userId);
   if (!/^UC[A-Za-z0-9_-]{22}$/.test(channelId)) throw new CollectionError(400, 'invalid_job', 'Stable channel identity required.');
-  const input = { ...youtubeInput({ ...source, url: 'https://www.youtube.com/channel/' + channelId }, DISCOVERY_ITEMS), oldestPostDate: discoveryWindowStart(day) };
-  const params = new URLSearchParams({ build: config.build, timeout: '120', maxItems: String(DISCOVERY_ITEMS), maxTotalChargeUsd: String(DISCOVERY_MAX_USD), restartOnError: 'false', waitForFinish: '0' });
+  const dates = targets && discoveryTargetDates(targets);
+  const maxItems = dates?.size ?? DISCOVERY_ITEMS;
+  const input = { ...youtubeInput({ ...source, url: 'https://www.youtube.com/channel/' + channelId }, maxItems),
+    ...(dates ? { startUrls: Array.from(dates.keys(), id => ({ url: 'https://www.youtube.com/watch?v=' + id })) } : { oldestPostDate: discoveryWindowStart(day) }),
+  };
+  const params = new URLSearchParams({ build: config.build, timeout: '120', maxItems: String(maxItems), maxTotalChargeUsd: String(DISCOVERY_MAX_USD), restartOnError: 'false', waitForFinish: '0' });
   const run = object(object(await apifyRequest('acts/' + YOUTUBE_ACTOR + '/runs?' + params, config, fetcher, { method: 'POST', body: JSON.stringify(input) })).data);
   const runId = providerId(run.id);
   if (acknowledge && run.actId === YOUTUBE_ACTOR_ID) await acknowledge(runId);
@@ -248,8 +261,8 @@ export function normalizeYouTubeItems(items: unknown, source: Source, maxItems =
   return [...updates.values()];
 }
 
-export interface ApifyPollResult { status: string; message?: string; result?: CollectionResult; contentError?: string; telemetry?: {ledgerId: string; providerRunId: string; cost: number | null; budgetReservationId?: string} }
-export interface StoredApifyJob { providerRunId: string; actorId: string; source: Source; maxItems: number; ledgerId: string; feeOnly?: boolean; discoveryChannelId?: string; metadataOnly?: boolean }
+export interface ApifyPollResult { status: string; message?: string; result?: CollectionResult; contentError?: string; withheldDateRows?: number; missingDiscoveryTargets?: number; telemetry?: {ledgerId: string; providerRunId: string; cost: number | null; budgetReservationId?: string} }
+export interface StoredApifyJob { providerRunId: string; actorId: string; source: Source; maxItems: number; ledgerId: string; feeOnly?: boolean; discoveryChannelId?: string; discoveryTargets?: YouTubeUploadTarget[]; metadataOnly?: boolean }
 
 /** Server-only recovery: input must come from the private provider-job table, never a browser body. */
 export async function pollStoredApify(job: StoredApifyJob, userId: string, env: Env, fetcher: Fetcher = fetch): Promise<ApifyPollResult> {
@@ -257,10 +270,11 @@ export async function pollStoredApify(job: StoredApifyJob, userId: string, env: 
   if (!job || job.actorId !== YOUTUBE_ACTOR_ID || !/^[0-9a-f-]{36}$/i.test(job.ledgerId) || job.maxItems !== (job.discoveryChannelId ? DISCOVERY_ITEMS : 1) || job.source?.platform !== 'YouTube') {
     throw new CollectionError(403, 'invalid_job', 'The stored collection job could not be verified.');
   }
-  if (job.metadataOnly && job.discoveryChannelId) throw new CollectionError(403, 'invalid_job', 'Metadata enrichment must identify one video.');
+  if ((job.metadataOnly && job.discoveryChannelId) || (job.discoveryTargets && !job.discoveryChannelId)) throw new CollectionError(403, 'invalid_job', 'Invalid stored YouTube job scope.');
   if (job.discoveryChannelId) {
     if (!/^UC[A-Za-z0-9_-]{22}$/.test(job.discoveryChannelId) || job.source.url !== 'https://www.youtube.com/channel/' + job.discoveryChannelId) throw new CollectionError(403, 'invalid_job', 'Discovery channel identity changed.');
-    return readApifyRun(providerId(job.providerRunId), providerId(job.actorId), job.source, DISCOVERY_ITEMS, job.ledgerId, config, fetcher, env('APIFY_YOUTUBE_BUILD_ID'), true, job.feeOnly === true, job.discoveryChannelId);
+    const dates = job.discoveryTargets && discoveryTargetDates(job.discoveryTargets);
+    return readApifyRun(providerId(job.providerRunId), providerId(job.actorId), job.source, dates?.size ?? DISCOVERY_ITEMS, job.ledgerId, config, fetcher, env('APIFY_YOUTUBE_BUILD_ID'), true, job.feeOnly === true, job.discoveryChannelId, false, dates);
   }
   const input = youtubeInput(job.source, 1);
   const target = new URL((input.startUrls as Array<{url: string}>)[0].url);
@@ -289,7 +303,7 @@ export async function pollApify(jobToken: string, userId: string, env: Env, fetc
   return result;
 }
 
-async function readApifyRun(runId: string, actorId: string, source: Source, maxItems: number, ledgerId: string | undefined, config: ApifyConfig, fetcher: Fetcher, expectedBuildId?: string, preserveTerminalTelemetry = false, feeOnly = false, discoveryChannelId?: string, metadataOnly = false): Promise<ApifyPollResult> {
+async function readApifyRun(runId: string, actorId: string, source: Source, maxItems: number, ledgerId: string | undefined, config: ApifyConfig, fetcher: Fetcher, expectedBuildId?: string, preserveTerminalTelemetry = false, feeOnly = false, discoveryChannelId?: string, metadataOnly = false, targetDates?: ReadonlyMap<string, string>): Promise<ApifyPollResult> {
   const response = object(await apifyRequest('actor-runs/' + runId, config, fetcher));
   const run = object(response.data);
   if (run.id !== runId || run.actId !== actorId) throw new CollectionError(403, 'invalid_job', 'The provider job does not match this request.');
@@ -305,10 +319,10 @@ async function readApifyRun(runId: string, actorId: string, source: Source, maxI
     // every complete record fits. Read those fixed offsets separately, keeping
     // all fields and the same per-response byte limit. Empty cleaned rows do
     // not hide later offsets; a failed page still rejects the whole import.
-    let items: unknown;
+    let items: unknown, withheldDateRows = 0;
     if (discoveryChannelId) {
       const rows: unknown[] = [];
-      for (let offset = 0; offset < DISCOVERY_ITEMS; offset++) {
+      for (let offset = 0; offset < maxItems; offset++) {
         const page = await apifyRequest('datasets/' + datasetId + '/items?clean=true&format=json&limit=1&offset=' + offset, config, fetcher);
         if (!Array.isArray(page) || page.length > 1) throw new CollectionError(502, 'provider_response_invalid', 'The provider returned an invalid discovery page.');
         rows.push(...page);
@@ -321,16 +335,26 @@ async function readApifyRun(runId: string, actorId: string, source: Source, maxI
         return row.channelId !== discoveryChannelId && channelUrl !== 'https://www.youtube.com/channel/' + discoveryChannelId
           || row.channelId && row.channelId !== discoveryChannelId;
       })) throw new CollectionError(502, 'provider_channel_unconfirmed', 'The returned uploads could not be attributed to the requested channel.');
-      if (items.some(value => !exactPublicationTimestamp(object(value).date))) throw new CollectionError(502, 'provider_date_unconfirmed', 'The provider did not supply an exact publication date.');
-      if (items.some(value => {
+      items = items.flatMap(value => {
         const row = object(value), videoId = youtubeVideoId(row.url);
-        return !videoId || [row.id, row.videoId].some(id => id !== undefined && id !== videoId);
-      })) throw new CollectionError(502, 'provider_video_unconfirmed', 'The returned upload did not identify one matching video.');
+        if (!videoId || [row.id, row.videoId].some(id => id !== undefined && id !== videoId) || (targetDates && !targetDates.has(videoId))) {
+          throw new CollectionError(502, 'provider_video_unconfirmed', 'The returned upload did not identify one requested video.');
+        }
+        const providerDate = exactPublicationTimestamp(row.date), feedDate = targetDates?.get(videoId);
+        const date = feedDate ?? providerDate;
+        if (!date || (feedDate && providerDate && feedDate !== providerDate)) {
+          withheldDateRows++;
+          return [];
+        }
+        return [{ ...row, date }];
+      });
     }
     const updates = normalizeYouTubeItems(metadataOnly && Array.isArray(items) ? items.map(value => ({ ...object(value), subtitles: undefined })) : items, source, maxItems);
     if (metadataOnly && updates.some(update => youtubeVideoId(update.url) !== youtubeVideoId(source.url))) throw new CollectionError(502, 'provider_video_unconfirmed', 'Metadata belongs to a different video.');
-    if (discoveryChannelId && updates.some(update => !update.publishedAt)) throw new CollectionError(502, 'provider_date_unconfirmed', 'The provider did not supply an exact publication date.');
-    return { status: 'completed', telemetry, result: { source: { ...source, status: 'ready' }, updates, notice: 'Collected a bounded recent sample, not a complete channel history. Text is extracted source material, not an AI recap. Descriptions are not video-content coverage.' } };
+    const returnedIds = new Set(updates.map(update => youtubeVideoId(update.url)));
+    const missingDiscoveryTargets = targetDates ? Array.from(targetDates.keys()).filter(id => !returnedIds.has(id)).length : 0;
+    return { status: 'completed', telemetry, ...(withheldDateRows ? { withheldDateRows } : {}), ...(missingDiscoveryTargets ? { missingDiscoveryTargets } : {}),
+      result: { source: { ...source, status: 'ready' }, updates, notice: 'Collected a bounded recent sample, not a complete channel history. Text is extracted source material, not an AI recap. Descriptions are not video-content coverage.' } };
   } catch (error) {
     if (!preserveTerminalTelemetry) throw error;
     return { status: 'completed', telemetry, contentError: error instanceof CollectionError ? error.code : 'provider_result_unreadable', message: 'The provider finished; its original result remains unread and has not been imported.' };

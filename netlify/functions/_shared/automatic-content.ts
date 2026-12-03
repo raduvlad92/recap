@@ -332,13 +332,37 @@ async function recapProposals(claim:AutomaticContentClaim,run:(input:KeywordLear
 
 
 const VIDEO_RECAP_LIMIT=6;
-const videoPointSchema={...pointSchema,properties:{...pointSchema.properties,evidenceQuote:{type:'string',minLength:15,maxLength:360}}};
-function videoRecapDraft(claim:AutomaticContentClaim,chunk:{index:number;start:number;content:string},limit:number){
- const schema={...draftSchema,properties:{...draftSchema.properties,highlights:{...draftSchema.properties.highlights,maxItems:limit,items:videoPointSchema}}};
- const stage='recap:draft:'+chunk.index+':'+limit;
- const input=recapCall(claim,stage,{task:'recap_draft',sourceHash:claim.task.content_hash,start:chunk.start,content:chunk.content,
-  instruction:'Read this entire transcript window. Return up to '+limit+' useful findings, in order of usefulness. Use one atomic sentence of up to 38 words and 240 characters per finding. Preserve speaker, attribution, uncertainty, negation, quantities and units. Give an exact contiguous quote of 15 to 360 characters that independently supports the entire finding. Omit generic introductions, ad copy and claims without sufficient support. Return an empty array if the window has no useful finding.'},schema);
- return {input:bindVideoCall(input,stage,input.model,input.request),stage};
+const VIDEO_RECAP_SPANS_PER_WINDOW=3;
+const VIDEO_RECAP_QUOTE_LIMIT=360;
+
+function videoRecapSpanSelection(claim:AutomaticContentClaim,chunk:{index:number;start:number;content:string},limit:number){
+ const stage='recap:spans:'+chunk.index+':'+limit;
+ const schema={type:'object',additionalProperties:false,required:['readComplete','spans'],properties:{
+  readComplete:{type:'boolean',const:true},spans:{type:'array',maxItems:limit,items:{type:'string',minLength:15,maxLength:VIDEO_RECAP_QUOTE_LIMIT}},
+ }};
+ const input=recapCall(claim,stage,{task:'recap_select_spans',sourceHash:claim.task.content_hash,start:chunk.start,content:chunk.content,
+  instruction:'Read the entire transcript window first, including its end. Select up to '+limit+' distinct exact contiguous quotes of 15 to '+VIDEO_RECAP_QUOTE_LIMIT+' characters, in order of usefulness. Each quote must stand alone as evidence for one useful takeaway. Start early enough to include the name of the actual subject and resolve pronouns, comparisons and speaker attribution. If you include a question, continue through its explicit answer, even if the answer is uncertainty. Look immediately before and after the proposed quote and throughout the window for material qualifications or corrections. Include them in the same quote, including limits on availability, scope of a test, whether a number is a lower or upper limit, negation and uncertainty. If a standalone claim still needs words outside the quote, choose a different span or omit it. Avoid introductions, ad copy and unrelated questions. Copy only transcript text. Do not write takeaways yet.'},schema);
+ return bindVideoCall(input,stage,input.model,{...input.request,maxOutputTokens:2000});
+}
+
+function videoRecapDraft(claim:AutomaticContentClaim,windowIndex:number,spans:string[]){
+ const stage='recap:write:'+windowIndex+':'+spans.length;
+ const finding={type:'object',additionalProperties:false,required:['spanIndex','text'],properties:{
+  spanIndex:{type:'integer',minimum:0,maximum:spans.length-1},text:pointSchema.properties.text,
+ }};
+ const schema={...draftSchema,properties:{...draftSchema.properties,highlights:{type:'array',maxItems:spans.length,items:finding}}};
+ const input=recapCall(claim,stage,{task:'recap_write_takeaways',sourceHash:claim.task.content_hash,spans,
+  instruction:'For each supplied quote, write at most one useful atomic takeaway of up to 38 words and 240 characters. Use its zero-based spanIndex. Base every part of the takeaway solely on that quote. Name the subject using the quoted wording. Preserve the answer to any question, material caveats, attribution, uncertainty, negation, numbers and units. Do not add a conclusion from a question or comparison alone. If the quote cannot support a useful standalone takeaway including its caveats, omit it. Never combine quotes, infer missing facts or return replacement quotes.'},schema);
+ return bindVideoCall(input,stage,input.model,{...input.request,maxOutputTokens:1500});
+}
+
+async function runVideoRecapDraftStage(limit:number,request:(limit:number)=>KeywordLearningInput,run:(input:KeywordLearningInput)=>Promise<GenerationResult>){
+ try{return {value:(await runVideoCall(request(limit),run)).value,limit};}
+ catch(error){
+  if(!(error instanceof SettledVideoOutputError)||error.failure!=='analysis_output_capacity'||limit===1)throw error;
+  const smaller=request(1);
+  return {value:(await runVideoCall(videoRecovery(error,smaller,smaller.originalKey!.slice(VIDEO_CALL_PREFIX.length)),run)).value,limit:1};
+ }
 }
 
 async function videoRecapProposals(claim:AutomaticContentClaim,run:(input:KeywordLearningInput)=>Promise<GenerationResult>){
@@ -347,34 +371,47 @@ async function videoRecapProposals(claim:AutomaticContentClaim,run:(input:Keywor
  const drafted:Array<{point:RecapPoint;window:typeof windows[number];rank:number}>=[];
  let withheld=0;
  for(const window of windows){
-  const {input}=videoRecapDraft(claim,window,3);
-  let raw:unknown,limit=3;
-  try{raw=(await runVideoCall(input,run)).value;}
-  catch(error){
-   if(!(error instanceof SettledVideoOutputError)||error.failure!=='analysis_output_capacity')throw error;
-   limit=1;
-   const smaller=videoRecapDraft(claim,window,limit);
-   raw=(await runVideoCall(videoRecovery(error,smaller.input,smaller.stage),run)).value;
+  const selected=await runVideoRecapDraftStage(VIDEO_RECAP_SPANS_PER_WINDOW,limit=>videoRecapSpanSelection(claim,window,limit),run);
+  const selection=selected.value;
+  if(!object(selection)||Object.keys(selection).length!==2||selection.readComplete!==true||!Array.isArray(selection.spans)||selection.spans.length>selected.limit)
+   return fail('automatic_recap_invalid_draft');
+  const spans:string[]=[];
+  for(const quote of selection.spans){
+   if(typeof quote!=='string'||quote.trim()!==quote||quote.length<15||quote.length>VIDEO_RECAP_QUOTE_LIMIT||/[?？؟][\s"'’”»）)\]}]*$/u.test(quote)){
+    withheld++;continue;
+   }
+   const offset=window.content.indexOf(quote);
+   const start=window.start+offset;
+   if(offset<0||content.indexOf(quote)!==start||content.indexOf(quote,start+1)!==-1
+    ||claim.record.contentProvenance&&!claim.record.contentProvenance.parts.some(part=>part.kind!=='translation'&&part.text.includes(quote))){
+    withheld++;continue;
+   }
+   if(!spans.includes(quote))spans.push(quote);
   }
-  const candidates:RecapPoint[]=[];
-  const rows=automaticRecapRows(raw);
-  if(rows.length>limit)return fail('automatic_recap_invalid_draft');
+  if(!spans.length)continue;
+
+  const written=await runVideoRecapDraftStage(spans.length,limit=>videoRecapDraft(claim,window.index,spans.slice(0,limit)),run);
+  const rows=automaticRecapRows(written.value);
+  if(rows.length>written.limit)return fail('automatic_recap_invalid_draft');
+  const candidates=new Map<number,RecapPoint>();
   for(const row of rows){
+   if(!object(row)||Object.keys(row).length!==2||typeof row.spanIndex!=='number'||!Number.isSafeInteger(row.spanIndex)
+    ||row.spanIndex<0||row.spanIndex>=written.limit||candidates.has(row.spanIndex)){
+    withheld++;continue;
+   }
    try{
-    const point=validateAutomaticRecap({readComplete:true,highlights:[row]},window.content)[0];
-    const start=content.indexOf(point.evidenceQuote);
-    if(point.text.length>RECAP_GENERATED_POINT_CHARACTERS||/[\uD800-\uDFFF]/u.test(point.text)||point.evidenceQuote.trim().length<15||point.evidenceQuote.length>360
-     ||start!==window.start+window.content.indexOf(point.evidenceQuote)||content.indexOf(point.evidenceQuote,start+1)!==-1
-     ||claim.record.contentProvenance&&!claim.record.contentProvenance.parts.some(part=>part.kind!=='translation'&&part.text.includes(point.evidenceQuote))){
+    const evidenceQuote=spans[row.spanIndex];
+    const point=validateAutomaticRecap({readComplete:true,highlights:[{text:row.text,evidenceQuote}]},window.content)[0];
+    if(point.text.length>RECAP_GENERATED_POINT_CHARACTERS||/[\uD800-\uDFFF]/u.test(point.text)){
      withheld++;continue;
     }
-    if(!candidates.some(earlier=>earlier.text===point.text||earlier.evidenceQuote===point.evidenceQuote))candidates.push(point);
+    candidates.set(row.spanIndex,point);
    }catch(error){
     if(!(error instanceof AnalysisError)||!['automatic_recap_invalid_draft','automatic_recap_unsupported_draft'].includes(error.code))throw error;
     withheld++;
    }
   }
-  for(const [rank,point] of candidates.entries()){
+  for(const [rank,point] of [...candidates.entries()].sort(([a],[b])=>a-b)){
    if(!drafted.some(old=>old.point.text===point.text||old.point.evidenceQuote===point.evidenceQuote))drafted.push({point,window,rank});
   }
  }
@@ -493,12 +530,11 @@ export async function generateAutomaticContent(claim:AutomaticContentClaim,call:
  if(video){
   const supported=(rows:unknown)=>Array.isArray(rows)?rows.filter(row=>{
    if(!object(row)||typeof row.label!=='string'||typeof row.evidenceQuote!=='string'||typeof row.start!=='number'||typeof row.end!=='number'
-    ||claim.record.content!.slice(row.start,row.end)!==row.evidenceQuote)return false;
+    ||row.label!==row.evidenceQuote||claim.record.content!.slice(row.start,row.end)!==row.evidenceQuote)return false;
    const quote=row.evidenceQuote;
    return !claim.record.contentProvenance||claim.record.contentProvenance.parts.some(part=>part.kind!=='translation'&&part.text.includes(quote));
   }):[];
-  const normalizedSource=claim.record.content.replace(/\s+/gu,' ');
-  const ranked=(rows:unknown)=>supported(rows).filter(row=>typeof row.label==='string'&&normalizedSource.includes(row.label)).sort((a,b)=>b.occurrenceCount-a.occurrenceCount||a.start-b.start);
+  const ranked=(rows:unknown)=>supported(rows).sort((a,b)=>b.occurrenceCount-a.occurrenceCount||a.start-b.start);
   const proposals=[...ranked(output.evidence.accepted),...ranked(output.pending)].slice(0,15).map(row=>({
    label:row.label,kind:legacyKind(row.kind),
    reason:(row.disposition==='accepted'?'The AI checker accepted this literal mention. Your approval is required.':'The AI checker was uncertain about this literal mention. Verify its naming role.'),
