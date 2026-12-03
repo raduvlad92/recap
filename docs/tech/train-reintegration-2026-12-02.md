@@ -64,7 +64,7 @@ The migrations install functions without backfilling data. The review migration 
 
 1. After the PM lifts the freeze, confirm the exact head, the branch's check results and that no main Cloudflare workflow is running. Capture both serving Worker versions and traffic, active database epoch and revision, cron and consumer state, current source scope and allowance, daily enablement, and the $18 and $20 gates. Verify a fresh encrypted recovery archive.
 2. The PM's approved database operator applies the two files in order with `scripts/prepare-reviewed-release-migration.mjs` and their exact hashes. Verify the journal version, name, statement count and retained SQL digest for each. If acknowledgement is lost, read the same journal row before retrying.
-3. The PM merges. Tie readback to the exact main deployment, successful checked checkpoint and both serving Worker versions. Confirm public health, active epoch, cron/consumer state, the pre-pause source settings and budgets, and the daily briefing flag. Preserve the baseline absence of recurring three-channel activation. An expired pilot is not renewed.
+3. The PM merges. Tie readback to the exact main deployment, successful checked checkpoint and both serving Worker versions. Confirm public health, active epoch, cron/consumer state, the pre-pause source settings and budgets, and the daily briefing flag. Reattach the same recurring three-channel scope on the new serving release if the checked deployment leaves its prior epoch in place. Leave the expired one-day pilot unrenewed.
 4. Verify the signed-in source picker at studio, person and channel levels and preview an unsaved link. The hosted cohort procedure is separately fenced by the PM. If authorized, verify two keyword bulk approvals, a refused bulk recap approval, one individual recap approval and one rejection. Reconcile all fixture rows, exact audit descendants and aggregate before/after counts.
 5. On rollback, use the saved checked checkpoint and exact predecessor Worker versions. Leave installed SQL and journal history in place. If hourly claim behavior needs reverting, use a reviewed forward migration restoring the prior function definition. Never remove legitimate review, archive, lease, or charge history.
 
@@ -77,3 +77,46 @@ Use an owner-only Clerk sign-in ticket with at most five minutes of validity. En
 ## Verification
 
 The local catalogue check, typecheck, application build and PostgreSQL-enabled Vitest run passed. Vitest reported 4,706 passed, with one optional private replay skipped. The branch adds a two-width Playwright check to the Cloudflare workflow in a pinned Playwright Ubuntu image. The hosted check must pass on the final head.
+
+## 3 December production readback
+
+The first owner cutoff saved an awaiting-review recap at 07:00:58 UTC. The fresh encrypted 128,555,705-byte recovery archive passed a full PostgreSQL decode before migration. Its ciphertext SHA-256 was `e862a4dec511dbd451536f53a71cf36c51d10d3dbe9ece5ac8600301723e1c26`. Both reviewed migrations were applied once in order. Separate journal reads matched the names, the hashes above and one retained SQL statement per version at 07:23:50 UTC. The same archive later restored to a disposable database for a rolled-back backlog rehearsal.
+
+The PM squash-merged exact head `4ea7a4f` to `004b56c`. Both commits have tree `3b946c7570031c8e2817a6dc75bf0eaa6829ddc0`. [Hosted run 46973539702](https://github.com/raduvlad92/recap/actions/runs/46973539702) verified the PR. [Main run 47057704313](https://github.com/raduvlad92/recap/actions/runs/47057704313) completed the checked deployment with checkpoint `144090047202`.
+
+Public health returned HTTP 200 on `004b56c`. Web `89d555ac-2246-4f8e-a3b0-8737863dfc55` and Jobs `f541db30-f2bc-4286-ab5c-ff9c3b4340cf` served 100% on epoch 16. Daily briefing remained enabled for one owner. The five-minute and hourly cron schedules, the jobs consumer, the absence of a dead-letter consumer and the private Source Worker matched the predecessor. Checked restoration reattached the recurring TechLinked, ShortCircuit and GamersNexus scope under the same $2.50 envelope, $0.20 daily and $3.50 lifetime reader limits, and $18 operating and $20 hard monthly limits. The rollback rehearsal and post-commit readback confirmed the same envelope and existing five child reservations.
+
+An isolated signed-in browser session showed 10 coverage rows for MKBHD studio, 3 for Marques Brownlee and 1 for the selected channel. The pasted YouTube link displayed its normalized URL, an unsaved notice and an Add source button. The check sent zero application writes. The preview browser lacked a reader session and the desktop was locked, so the existing owner check used 240-second one-use tickets and revoked both isolated QA sessions. The disposable hosted review cohort remained fenced.
+
+### Backlog storage stop
+
+The live inbox contained 4,241 pending drafts, including 75 legacy keyword drafts and one new review from the December 2 proof. All 3,406 November 25 pending IDs matched the encrypted archive. The live rule selected exactly 2,725 keyword approvals and 62 empty terminal-failure rejections. The new recap remained outside that cohort.
+
+The first production transaction timed out. Readback confirmed it had ended with zero decisions and zero RB1 audit rows. A local restore then verified shorter batch statements inside one transaction, using individual calls for recap rejections. The production retry returned `No space left on device` while extending the overflow storage for `admin_analysis_reviews`. Readback at 07:55–07:56 UTC confirmed that the retry ended with zero committed decisions and zero RB1 audit rows. Pending remained 4,241, including the new held recap.
+
+The serving release still returned HTTP 200 on active epoch 16, with its recurring three-channel scope. Daily briefing remained enabled and had four completed frames on the new epoch. One expired HTTP lease was visible. The PM received the storage failure and rollback evidence. The PM held the remaining decisions, #81 closure and #83 handoff until the guarded recovery below.
+
+### Backlog recovery guards
+
+The failed write grew the overflow relation for review snapshots. After autovacuum, the logical database returned to 335,468,211 bytes. The recurrence comes from the full-row JSON comparison in the review validators, which can rewrite an unchanged snapshot when setting the status. The PM kept the Free/Nano plan and restricted the recovery to RB1.
+
+The operation uses the November 25 pending and target digests and tags each decision with `rb1-service:owner-approved:20261203:004b56c`. The owner approved 2,725 exact-cited keyword approvals, 45 empty terminal keyword rejections and 17 empty terminal recap rejections. An empty recap uses its own transaction and the individual function. The December 2 16:47 UTC held recap stays pending.
+
+Each transaction handles at most 50 rows, checks the 420 MB database cap and verifies its decisions and audit rows before commit. Plain vacuum with analyze follows each commit on the review and archive tables. The operator checks for at least 300 MB of free disk and healthy scheduled frames every ten transactions. Writes pause across the top of each hour. The storage hold covers other bulk operations.
+
+### Backlog recovery result
+
+From 08:15:44 to 08:23:24 UTC, 57 keyword transactions and 17 individual recap transactions committed and each completed plain vacuum with analyze on both tables. An independent read-only query at 08:23:47 UTC verified the pending inbox fell from 4,241 to 1,454, with the held December 2 recap still pending. The remaining inbox matched the exact original set minus the authorized decisions.
+
+| Decision or audit type | Rows |
+| --- | ---: |
+| Exact-cited keyword approvals | 2,725 |
+| Empty terminal keyword rejections | 45 |
+| Individual empty terminal recap rejections | 17 |
+| Analysis-review decision audit rows | 2,787 |
+| Published-keyword audit rows | 2,725 |
+| Total operation audit rows | 5,512 |
+
+Logical database size was 335,468,211 bytes before and 382,424,755 bytes at the observed peak and final read. Filesystem space available was 546,160,640 bytes before, 504,635,392 bytes at the sampled minimum, and 581,525,504 bytes at 08:24:25 UTC after the last vacuum. All checked scheduled frames completed. The private audit export contains 5,512 rows and has SHA-256 `462685e26ee104f32066dba0f01b6e00b031529721409c7224ab5a3bef5337aa`.
+
+TA received the handoff to rebase #83 onto main and send the PM its proof-wave storage estimate. The separate expired HTTP lease remains under PM coordination. [PR #81](https://github.com/raduvlad92/recap/pull/81) was closed as included after verifying the harness test file was byte-identical in `004b56c`.
