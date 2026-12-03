@@ -1,5 +1,9 @@
 # Decisions and interview
 
+## 3 December 2026 — process takeaways before keywords and reduce checker calls
+
+The pilot keeps its existing spending ceilings. A video's keyword task waits for its takeaway task to reach a terminal outcome, and the pilot claims eligible takeaways ahead of keywords. The cost target is $0.15 per video. Batch exact-cited keyword candidates into one strict checker request. Check each takeaway against the context of its cited passage and preserve the original-transcript veto. Replay all seven saved videos and compare the 45 keyword drafts awaiting review before requesting release. [Offline cost and retention replay](tech/VIDEO-DRAFT-GROUNDING-2026-12-02.md#takeaway-priority-and-checker-cost-3-december-2026)
+
 ## 3 December 2026 — enable review-first automatic drafts on the three YouTube pilot channels
 
 The PM accepted a three-of-four checker pass rate for the bounded proof because the checker withheld the only unsupported claim and manual review found zero unsupported details in the retained proposals. Authorize the same three channels only, with private review, a $1.50 one-time catch-up and existing global and monthly limits. Keep the extractive fallback for a daily checker pass rate below 60% or results too sparse to be useful. [Proof and release checks](tech/VIDEO-DRAFT-GROUNDING-2026-12-02.md#checked-pilot-enablement-3-december-2026)

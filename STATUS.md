@@ -2,7 +2,7 @@
 
 ## Current production checkpoint · 3 December
 
-Video draft proof on `1144375` kept three of four proposals. All kept claims passed manual source review. The checker withheld one unsupported fan-placement detail. The wave spent $0.34 and published nothing. The PM approved enablement of private automatic drafts for the same three YouTube channels. The enablement candidate still needs a checked migration and release, scope reattachment and first-draft readback. [Proof and operating gates](docs/tech/VIDEO-DRAFT-GROUNDING-2026-12-02.md#checked-pilot-enablement-3-december-2026)
+Private automatic drafts are live on `1a16b54`, epoch 21, for TechLinked, ShortCircuit and GamersNexus. The first catch-up settled $0.91. Five of seven attempted tasks produced two independently checked takeaways and 45 exact-cited keyword drafts for review. One keyword task reached its own cap and another is held at the UTC-day cap. The evening import and readbacks remain scheduled. The next candidate gives queued takeaways priority and reduces repeated checker context. [Proof and operating gates](docs/tech/VIDEO-DRAFT-GROUNDING-2026-12-02.md#checked-pilot-enablement-3-december-2026)
 
 The source picker and grouped review queue shipped together in [PR #78](https://github.com/raduvlad92/recap/pull/78). Cloudflare served `004b56c` on active epoch 16, and the same three-channel collection scope was reattached with its existing allowance. A signed-in check verified studio, person and channel coverage and a pasted link that stayed unsaved. [Release evidence](docs/tech/train-reintegration-2026-12-02.md#3-december-production-readback)
 
