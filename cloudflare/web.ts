@@ -3,6 +3,7 @@ import { handlers, limits, routeName } from './handlers';
 import { assertActive, hostingRpc, readControl, runWithBindings, type Bindings } from './runtime';
 import { randomUUID, createHash } from 'node:crypto';
 import { enqueue } from './jobs';
+import { readPipelineHealth } from '../netlify/functions/_shared/pipeline-health';
 import { database, requireAdmin } from '../netlify/functions/_shared/admin-data';
 import { analysisWorkerAuthorized } from '../netlify/functions/_shared/content-analysis';
 import { parseKeywordLearningInput } from '../netlify/functions/_shared/keyword-learning';
@@ -59,7 +60,9 @@ export async function handleWeb(request: Request, bindings: Bindings, context?: 
         if (!handler && name !== 'keyword-learning-worker') return secureResponse(json({ error: { code: 'not_found' } }, 404), true);
         if (name === 'health' && request.method === 'GET') {
           const original = await (await handler(request)).json();
-          return secureResponse(json({ ...original, hosting: { provider: 'cloudflare', mode: bindings.HOSTING_MODE, release: bindings.RELEASE_SHA, jobsConfigured: bindings.HOSTING_MODE === 'active' } }), true);
+          const active = bindings.HOSTING_MODE === 'active';
+          const pipeline = active ? await readPipelineHealth(() => hostingRpc(bindings, 'read_daily_pipeline_health')) : undefined;
+          return secureResponse(json({ ...original, hosting: { provider: 'cloudflare', mode: bindings.HOSTING_MODE, release: bindings.RELEASE_SHA, jobsConfigured: active }, ...(pipeline ? { pipeline } : {}) }), true);
         }
         const limiter = bindings['LIMIT_' + name.replace(/-/g, '_').toUpperCase()] as { limit(options: { key: string }): Promise<{ success: boolean }> } | undefined;
         if (limiter && limits[name]) {

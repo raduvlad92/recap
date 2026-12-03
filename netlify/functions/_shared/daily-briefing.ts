@@ -1,4 +1,5 @@
 import { readMonthlyProviderBudget } from './monthly-provider-budget';
+import { readPipelineHealth } from './pipeline-health';
 import { fetchNoRedirect } from './fetch-no-redirect';
 import { createHash } from 'node:crypto';
 import type { DailyBriefing, DailyBriefingCitation, DailyBriefingPage, DailyBriefingSnapshot, DailyBriefingSourceCoverage, DailyBriefingStatus, DailyBriefingTopic, DailyBriefingUpdate } from '../../../src/lib/daily-briefing-types';
@@ -240,6 +241,10 @@ export function createDailyBriefingsHandler(overrides: Partial<{ env: Env; db: (
         readMonthlyProviderBudget(db),
       ]);
       if (result.error || workspace.error || schedule.error) return fail('briefing_read_failed', 502);
+      const pipeline = schedule.data && env('HOSTING_MODE') === 'active' ? await readPipelineHealth(async () => {
+        const { data, error } = await db.rpc('read_daily_pipeline_health');
+        return error ? null : data;
+      }) : undefined;
       const rows = result.data || [], briefings = rows.slice(0, limit).map(clientBriefing);
       let nextDueAt: string | null = null;
       const settings = workspace.data?.state?.settings;
@@ -253,7 +258,8 @@ export function createDailyBriefingsHandler(overrides: Partial<{ env: Env; db: (
           }
         } catch { /* Invalid settings are a visible unscheduled state. */ }
       }
-      return json({ briefings, nextCursor: rows.length > limit ? briefings[briefings.length - 1].localDate : null, nextDueAt: enabled ? nextDueAt : null, enabled, ...(budget ? { paidProcessingPaused: budget.paused } : {}) } satisfies DailyBriefingPage);
+      return json({ briefings, nextCursor: rows.length > limit ? briefings[briefings.length - 1].localDate : null, nextDueAt: enabled ? nextDueAt : null, enabled,
+        ...(budget ? { paidProcessingPaused: budget.paused } : {}), ...(pipeline?.status === 'degraded' ? { pipeline } : {}) } satisfies DailyBriefingPage);
     } catch (error) { return errorResponse(error); }
   };
 }
