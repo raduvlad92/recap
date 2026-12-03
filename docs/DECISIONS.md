@@ -1,5 +1,9 @@
 # Decisions and interview
 
+## 2 December 2026 — approve the November 25 review shortcuts
+
+The owner approved exact-cited keyword drafts from the November 25 replay and rejection of empty terminal-failure drafts from that replay. The PM confirmed that only empty terminal-failure recaps qualify for rejection in this operation, each individually through the single-review function. RB1 approves no recaps. The remaining replay and other dates stay pending. On December 3 the PM authorized the checked #78 release independently of the backlog decision and required reconciliation before any bulk decisions. The apparent drop came from comparing the analysis table to the full inbox. The one additional row was a held terminal recap failure from the authorized proof. After the storage stop, the PM retained Free/Nano and authorized guarded RB1 transactions. The storage hold remains for other bulk writes. [Recorded scope and recovery guards](tech/train-reintegration-2026-12-02.md#backlog-recovery-guards)
+
 ## 1 December 2026 — repair the Tech feed
 
 The founder authorized recovering the archive, newer videos, caption coverage, takeaways and keywords after reviewing the live diagnosis. Use the existing provider budget and explicit content review. [Recovery scope and evidence](tech/TECH-FEED-RECOVERY-2026-12-01.md)

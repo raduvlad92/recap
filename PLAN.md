@@ -1,5 +1,9 @@
 # Tracked implementation and validation plan
 
+## Source picker and grouped review queue · 3 December
+
+The checked release is serving `004b56c`. Continue the scheduled owner cutoff readbacks. The owner-approved backlog operation is complete. TA can rebase the combined collection and analysis branch onto main. Before its proof wave, the PM needs the expected added rows multiplied by average snapshot size. The storage hold remains in place for other bulk writes. [Release and handoff evidence](docs/tech/train-reintegration-2026-12-02.md#3-december-production-readback)
+
 ## Tech feed recovery · 1 December
 
 The paged archive passed a production authenticated API check. Observe the 18:00 and 19:00 UTC pilot slots and record exact new source coverage and deduplication before recurring activation. Recover missing caption tracks under the existing budget controls. Re-estimate a ten-video analysis sample after collection and require enough headroom for the full next-call reservation before launching. Follow explicit content review before checking the reader takeaways and keywords. [Scope and production evidence](docs/tech/TECH-FEED-RECOVERY-2026-12-01.md)
