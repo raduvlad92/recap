@@ -52,4 +52,5 @@ const configs = Object.fromEntries(['source', 'jobs', 'web'].map(kind => [kind, 
 configs.sourceRuntime = fileHash(root + 'cloudflare/verified-source-runtime.json');
 // This active-release request is checked separately from the inert build configs.
 const ownerDailyBriefing = mode === 'active' ? true : undefined;
-writeFileSync(root + '.local/cloudflare-build/release.json', JSON.stringify({ release, mode, appUrl: 'https://recap.filternode.dev', jobsEnabled: false, ownerDailyBriefing, publicConfig, hashes, configs, assets: assetManifest(root + 'dist-cloudflare') }, null, 2) + '\n');
+const ownerPilotVideoAnalysis = mode === 'active' ? true : undefined;
+writeFileSync(root + '.local/cloudflare-build/release.json', JSON.stringify({ release, mode, appUrl: 'https://recap.filternode.dev', jobsEnabled: false, ownerDailyBriefing, ownerPilotVideoAnalysis, publicConfig, hashes, configs, assets: assetManifest(root + 'dist-cloudflare') }, null, 2) + '\n');

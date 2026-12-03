@@ -15,6 +15,7 @@ import { hostRuntime } from './host-runtime';
 import { videoKeywordOutput } from './automatic-video-keywords';
 import { bindVideoCall, runVideoCall, SettledVideoOutputError, videoRecovery } from './automatic-video-calls';
 import { groundVideoRecapPoint } from './video-recap-grounding';
+import { automaticVideoPilotStorageAllowed } from './automatic-video-pilot-storage';
 import { RECAP_QUALITY_CONTRACT, RECAP_GENERATED_POINT_CHARACTERS, correctionAdmitted, planAutomaticRecap, recapEvidence, repairRecapVerificationOffsets, recapVerificationSchema, validateRecapVerification, type RecapCorrectionAdmission, type RecapPoint, type RecapQualityOptions, type RecapVerdict, type VideoRecapBudget } from './recap-quality';
 export { planAutomaticRecap, RECAP_QUALITY_CONTRACT } from './recap-quality';
 export type { RecapPoint, RecapCorrectionAdmission, RecapQualityOptions } from './recap-quality';
@@ -39,14 +40,15 @@ const fail=(code:string):never=>{throw new AnalysisError(code);};
 const object=(value:unknown):value is Record<string,unknown>=>!!value&&typeof value==='object'&&!Array.isArray(value);
 const errorCode=(error:unknown)=>error instanceof AnalysisError?error.code:'automatic_content_failed';
 
-export function createAutomaticContentStore(db:DB):AutomaticContentStore {
+export function createAutomaticContentStore(db:DB, pilotRelease?:string):AutomaticContentStore {
  async function rpc<T>(name:string,args:Record<string,unknown>={}):Promise<T>{
   const value=await db.rpc(name,args);
   if(value.error)return fail(value.error.code==='PT402'?'analysis_budget_exhausted':value.error.code==='PT429'?'analysis_daily_budget_exhausted':value.error.code==='PT403'?'automatic_content_disabled':'automatic_content_storage_conflict');
   return value.data as T;
  }
- return {sync:()=>rpc('sync_automatic_content_tasks'),async claim(){
-   const value=await rpc<unknown>('claim_automatic_content_task',{p_lease_seconds:900});
+ const pilot = pilotRelease ? {p_release:pilotRelease} : undefined;
+ return {sync:()=>pilot?rpc('sync_automatic_video_pilot',pilot):rpc('sync_automatic_content_tasks'),async claim(){
+   const value=await rpc<unknown>(pilot?'claim_automatic_video_pilot_task':'claim_automatic_content_task',{p_lease_seconds:900,...pilot});
    if(value===null||object(value)&&value.claimed===false)return null;
    if(!object(value)||value.claimed!==true||!object(value.task)||!object(value.record)||typeof value.leaseToken!=='string'
     ||!['id','user_id','update_id','content_hash','session_id'].every(key=>typeof (value.task as Record<string,unknown>)[key]==='string')
@@ -668,7 +670,7 @@ export async function generateAutomaticContent(claim:AutomaticContentClaim,call:
  return {kind:'keywords',callKeys,proposals};
 }
 
-interface WorkerDependencies {env:Env;store:AutomaticContentStore;call:(input:KeywordLearningInput)=>Promise<GenerationResult>;now:()=>number;recapAdmission:(claim:AutomaticContentClaim)=>Promise<RecapCorrectionAdmission|null>;correctionAdmission:(claim:AutomaticContentClaim)=>Promise<RecapCorrectionAdmission|null>}
+interface WorkerDependencies {env:Env;store:AutomaticContentStore;call:(input:KeywordLearningInput)=>Promise<GenerationResult>;now:()=>number;storageAllowed:(env:Env)=>Promise<boolean>;recapAdmission:(claim:AutomaticContentClaim)=>Promise<RecapCorrectionAdmission|null>;correctionAdmission:(claim:AutomaticContentClaim)=>Promise<RecapCorrectionAdmission|null>}
 /** Database policies are the opt-in authority. The optional runtime variable
  * provides an emergency stop without requiring a second enabling switch. */
 export const automaticContentRuntimeAllowed=(env:Env=runtimeEnv):boolean=>env('AUTOMATIC_CONTENT_ENABLED')===undefined||env('AUTOMATIC_CONTENT_ENABLED')==='true';
@@ -680,10 +682,26 @@ function automaticContentConfigured(env:Env):boolean{
 export function createAutomaticContentWorker(overrides:Partial<WorkerDependencies>={}){
  const env=overrides.env||runtimeEnv,now=overrides.now||Date.now;
  return async()=>{
-  const stats={enabled:automaticContentRuntimeAllowed(env)&&automaticContentConfigured(env),synchronized:0,queuedForReview:0,blocked:0,yielded:0};
+  const pilotRelease=hostRuntime()?.automaticVideoPilotRelease;
+  const hostingMode=env('HOSTING_MODE');
+  const admittedHost=hostingMode===undefined||hostingMode==='active'&&!!pilotRelease&&pilotRelease===env('RELEASE_SHA');
+  const stats={enabled:admittedHost&&automaticContentRuntimeAllowed(env)&&automaticContentConfigured(env),synchronized:0,queuedForReview:0,blocked:0,yielded:0};
   if(!stats.enabled)return stats;
+  let storageCheckedAt:number|undefined;
+  const storageAllowed=async()=>{
+   if(storageCheckedAt!==undefined&&now()-storageCheckedAt<60_000)return true;
+   const allowed=await (overrides.storageAllowed??automaticVideoPilotStorageAllowed)(env);
+   if(allowed)storageCheckedAt=now();
+   return allowed;
+  };
+  if(pilotRelease&&!await storageAllowed())return {...stats,admission:'pilot_storage_hold'};
   const db=!overrides.store||!overrides.call?database(env):undefined;
-  const store=overrides.store||createAutomaticContentStore(db!),call=overrides.call||createAutomaticLearningCaller(env,db!);
+  const store=overrides.store||createAutomaticContentStore(db!,pilotRelease);
+  const generate=overrides.call||createAutomaticLearningCaller(env,db!);
+  const call=pilotRelease?async(input:KeywordLearningInput)=>{
+   if(!await storageAllowed())return fail('automatic_worker_yield');
+   return generate(input);
+  }:generate;
   stats.synchronized=(await store.sync()).synchronized;
   const deadline=now()+10*60_000;
   for(let index=0;index<20&&now()<deadline-130_000;index++){
@@ -712,7 +730,7 @@ export function createAutomaticContentWorker(overrides:Partial<WorkerDependencie
 }
 
 export async function dispatchAutomaticContent(env:Env=runtimeEnv,fetcher:typeof fetch=fetch):Promise<{dispatched:boolean}>{
- if(!automaticContentRuntimeAllowed(env)||!automaticContentConfigured(env))return {dispatched:false};
+ if(env('HOSTING_MODE')!==undefined||!automaticContentRuntimeAllowed(env)||!automaticContentConfigured(env))return {dispatched:false};
  const secret=env('CONTENT_ANALYSIS_WORKER_SECRET')||'';
  if(secret.length<32||secret.length>256)return fail('analysis_worker_not_configured');
  const app=publicHttpsUrl(env('APP_URL'));

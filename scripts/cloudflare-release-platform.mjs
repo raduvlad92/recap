@@ -110,7 +110,8 @@ export class ReleasePlatform {
     checkedArtifact(this.root); await this.assertSource(plan, artifact);
     const snapshot = await this.snapshot(artifact);
     const priorPolicy = { ...plan.policy,
-      DAILY_BRIEFING_ENABLED: plan.priorDailyBriefing ?? plan.policy.DAILY_BRIEFING_ENABLED };
+      DAILY_BRIEFING_ENABLED: plan.priorDailyBriefing ?? plan.policy.DAILY_BRIEFING_ENABLED,
+      AUTOMATIC_CONTENT_ENABLED: plan.priorAutomaticContent ?? plan.policy.AUTOMATIC_CONTENT_ENABLED };
     for (const kind of ['jobs', 'web']) requireState(snapshot.workers[kind].version === plan.priorVersions[kind] && snapshot.workers[kind].mode === 'active' && snapshot.workers[kind].release === plan.expected.release && snapshot.workers[kind].bindingsHash === plan.bindings[kind] && executionFlags.every(flag => snapshot.workers[kind].flags[flag] === priorPolicy[flag]), 'release_worker_drift');
   }
   async assertVersion(kind, version, artifact, policy, mode, bindingsHashExpected) {

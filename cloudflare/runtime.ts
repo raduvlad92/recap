@@ -22,6 +22,7 @@ export interface RuntimeControl { owner: 'netlify' | 'cloudflare'; epoch: number
 export const bindingEnv = (bindings: Bindings): Env => name => typeof bindings[name] === 'string' ? bindings[name] as string : undefined;
 export const runWithBindings = <T>(bindings: Bindings, action: () => T): T => withHostRuntime({ env: bindingEnv(bindings),
   ...(bindings.pipeline ? {
+    automaticVideoPilotRelease: bindings.pipeline.capability.key.startsWith('cron:automatic-content:') ? bindings.pipeline.capability.release : undefined,
     analysis: input => (input.request.role === 'checker' ? bindings.pipeline!.services.VerificationService : bindings.pipeline!.services.GenerationService).generate(bindings.pipeline!.capability, input),
     enrichInstagram: (raw, actorRef) => bindings.pipeline!.services.EnrichmentService.instagram(bindings.pipeline!.capability, raw, actorRef),
   } : {}), download: (url, options) => {
