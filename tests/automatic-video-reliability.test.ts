@@ -7,7 +7,7 @@ import { analysisLimits, conservativeCallUsd, type GenerationResult } from '../n
 import { analysisRuntimeEnv } from '../netlify/functions/_shared/content-analysis-runtime';
 import type { KeywordLearningInput } from '../netlify/functions/_shared/keyword-learning';
 import * as learning from '../netlify/functions/_shared/keyword-learning';
-import type { RecapPoint } from '../netlify/functions/_shared/recap-quality';
+import { recapEvidence, repairRecapVerificationOffsets, validateRecapVerification, type RecapPoint } from '../netlify/functions/_shared/recap-quality';
 import replay from './fixtures/automatic-video-rerun.json';
 
 const env = (name: string) => ({ APP_URL: 'https://example.com', CONTENT_ANALYSIS_WORKER_SECRET: 'f'.repeat(40) })[name];
@@ -109,6 +109,31 @@ describe('automatic video analysis without paid calls', () => {
    ? settled(verdicts(input, source.record.content!, false)) : modelResponse(input, source.record.content!, [primary]));
   await expect(generateAutomaticContent(source, run)).rejects.toThrow('automatic_recap_empty_requires_review');
   expect(run).toHaveBeenCalledTimes(2);
+ });
+ it('replays the Q4omv56mTnY quote-only verdict with no redundant checker spans', () => {
+  const evidenceQuote=". I could listen to music like this. It's pretty pretty healthy mix. Honestly, the the bass isn't like I you know, I think I would like a little bit more bass. Uh but there's I feel like there's a healthy amount.";
+  const text='The reviewer finds a healthy amount of bass but would like a little bit more.';
+  const content='Test introduction ' + evidenceQuote + ' These are the closing remarks.';
+  const source=claim(content),point={text,evidenceQuote},sourceHash=source.task.content_hash;
+  // The recorded verdict and quote digest are unchanged. The full private
+  // transcript hash is replaced with this excerpt fixture's hash.
+  const verdict={index:0,quoteHash:'b4b35422fcbc9021e60f5b2db7ac39f2aee470db42d8f15c90281d5d7ececabc',
+   status:'entailed',wholeClaimSupported:true,contextConflict:false,
+   reason:'The reviewer describes a healthy amount of bass while expressing a preference for a little more. The surrounding context does not conflict.',
+   atoms:[
+    {start:0,end:43,text:'The reviewer finds a healthy amount of bass',status:'entailed',supportBasis:'quote',supportingSpans:[]},
+    {start:44,end:77,text:'but would like a little bit more.',status:'entailed',supportBasis:'quote',supportingSpans:[]},
+   ]};
+  const answer={sourceHash,readComplete:true,verdicts:[verdict]};
+  const {evidenceSpan}=recapEvidence(point,content,sourceHash,0);
+  const validate=(value:unknown,binding?:typeof evidenceSpan)=>
+   validateRecapVerification(repairRecapVerificationOffsets(value,[point]),[point],content,sourceHash,binding?[binding]:[])[0].supported;
+  expect(validate(answer)).toBe(false);
+  expect(validate(answer,{...evidenceSpan,start:evidenceSpan.start+1})).toBe(false);
+  expect(validate(answer,evidenceSpan)).toBe(true);
+  expect(validate({...answer,verdicts:[{...verdict,contextConflict:true}]},evidenceSpan)).toBe(false);
+  expect(validate({...answer,verdicts:[{...verdict, atoms:[verdict.atoms[0],{...verdict.atoms[1],status:'insufficient'}]}]},evidenceSpan)).toBe(false);
+  expect(validate({...answer,verdicts:[{...verdict, atoms:[verdict.atoms[0],{...verdict.atoms[1],supportBasis:'context'}]}]},evidenceSpan)).toBe(false);
  });
  it('retries a settled truncated selection with one slot', async () => {
   const source = claim(), calls: KeywordLearningInput[] = [];
