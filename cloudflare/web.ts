@@ -21,7 +21,7 @@ export function secureResponse(response: Response, app = false): Response {
   if (app) result.headers.set('cache-control', 'no-store');
   return result;
 }
-export async function handleWeb(request: Request, bindings: Bindings): Promise<Response> {
+export async function handleWeb(request: Request, bindings: Bindings, context?: { waitUntil(promise: Promise<unknown>): void }): Promise<Response> {
   return runWithBindings(bindings, async () => {
     try {
       const url = new URL(request.url), name = routeName(url.pathname);
@@ -89,13 +89,18 @@ export async function handleWeb(request: Request, bindings: Bindings): Promise<R
             return secureResponse(json({ accepted: true }, 202), true);
           }
           if (!['reminder-events', 'reminder-unsubscribe', 'account-deletion'].includes(name) && !analysisWorkerAuthorized(request)) await authenticateProviderSubject(request, runtimeEnv);
-          const key = 'http:' + randomUUID();
-          await hostingRpc(bindings, 'admit_hosting_work', { p_key: key, p_kind: 'http', p_epoch: control.epoch, p_release: bindings.RELEASE_SHA, p_payload: null });
-          const claim = await hostingRpc<{ token: string } | null>(bindings, 'begin_hosting_work', { p_key: key, p_kind: 'http', p_epoch: control.epoch, p_release: bindings.RELEASE_SHA });
-          if (!claim) return secureResponse(json({ error: { code: 'hosting_execution_paused' } }, 503), true);
-          let completed = false;
-          try { const result = await handler(request); completed = result.status < 500; return secureResponse(result, true); }
-          finally { await hostingRpc(bindings, 'finish_hosting_work', { p_key: key, p_token: claim.token, p_epoch: control.epoch, p_completed: completed }); }
+          const execution = (async () => {
+            const key = 'http:' + randomUUID();
+            await hostingRpc(bindings, 'admit_hosting_work', { p_key: key, p_kind: 'http', p_epoch: control.epoch, p_release: bindings.RELEASE_SHA, p_payload: null });
+            const claim = await hostingRpc<{ token: string } | null>(bindings, 'begin_hosting_work', { p_key: key, p_kind: 'http', p_epoch: control.epoch, p_release: bindings.RELEASE_SHA });
+            if (!claim) return secureResponse(json({ error: { code: 'hosting_execution_paused' } }, 503), true);
+            let completed = false;
+            try { const result = await handler(request); completed = result.status < 500; return secureResponse(result, true); }
+            finally { await hostingRpc(bindings, 'finish_hosting_work', { p_key: key, p_token: claim.token, p_epoch: control.epoch, p_completed: completed }); }
+          })();
+          // Keep the cleanup alive when a client disconnects during the claim or handler.
+          context?.waitUntil(execution.catch(() => {}));
+          return await execution;
         }
         // Catalogue routing depends on its original path rather than its alias.
         if (name === 'catalogue' && url.pathname.startsWith('/.netlify/')) return secureResponse(json({ error: { code: 'not_found' } }, 404), true);

@@ -93,7 +93,8 @@ try {
 } finally { await accountRuntime.dispose(); }
 // The real void RPC returns 204, rather than JSON null. Exercise both successful
 // and rejected HTTP handlers through actual admission and lease completion.
-let activeStateEmpty = false, finishFailure = false, activeFinishes = 0;
+let activeStateEmpty = false, finishFailure = false, accountFailure = false;
+const activeFinishes = [];
 const activeRuntime = new Miniflare(convertV4MiniflareOptions({
   modules: true, scriptPath: '.local/cloudflare-build/web/web.js',
   compatibilityDate: config.compatibility_date, compatibilityFlags: config.compatibility_flags,
@@ -104,13 +105,13 @@ const activeRuntime = new Miniflare(convertV4MiniflareOptions({
     if (url.href === 'https://api.clerk.com/v1/users/fixture-owner') return Response.json({ id: 'fixture-owner', email_addresses: [], primary_email_address_id: null, banned: false, locked: false });
     assert.equal(url.origin, 'https://zlfdqzabsfndifxiqguo.supabase.co'); assert.equal(request.method, 'POST');
     const name = url.pathname.split('/').at(-1);
-    if (name === 'account_access_allowed') return Response.json(true);
+    if (name === 'account_access_allowed') return accountFailure ? new Response(null, { status: 503 }) : Response.json(true);
     if (name === 'resolve_reader_owners') return Response.json([{ provider_subject: 'fixture-owner', owner_id: 'fixture-stable-owner' }]);
     if (name === 'read_hosting_runtime') return activeStateEmpty ? new Response(null, { status: 204 }) : Response.json({ owner: 'cloudflare', epoch: 2, paused: false, old_host_fenced: true, release });
     if (name === 'admit_hosting_work') return Response.json(true);
     if (name === 'begin_hosting_work') return Response.json({ token: 'fixture-http-lease' });
     if (name === 'finish_hosting_work') {
-      assert.equal((await request.json()).p_completed, true); activeFinishes++;
+      activeFinishes.push((await request.json()).p_completed);
       return new Response(null, { status: finishFailure ? 503 : 204 });
     }
     throw new Error('Unexpected active HTTP/provider request');
@@ -121,15 +122,18 @@ try {
   const access = await activeRuntime.dispatchFetch(origin + '/api/admin?section=access', { headers });
   assert.equal(access.status, 200); assert.deepEqual(await access.json(), { authorized: true }); checks++;
   const method = await activeRuntime.dispatchFetch(origin + '/api/keyword-learning', { headers });
-  assert.equal(method.status, 405); assert.equal(activeFinishes, 2); checks++;
-  assert.equal((await activeRuntime.dispatchFetch(origin + '/api/admin')).status, 401); assert.equal(activeFinishes, 2); checks++;
+  assert.equal(method.status, 405); assert.deepEqual(activeFinishes, [true, true]); checks++;
+  assert.equal((await activeRuntime.dispatchFetch(origin + '/api/admin')).status, 401); assert.equal(activeFinishes.length, 2); checks++;
   activeStateEmpty = true;
   const empty = await activeRuntime.dispatchFetch(origin + '/api/admin', { headers });
   assert.equal(empty.status, 503); assert.equal((await empty.json()).error.code, 'hosting_state_unavailable'); checks++;
   activeStateEmpty = false; finishFailure = true;
   const unfinished = await activeRuntime.dispatchFetch(origin + '/api/admin?section=access', { headers });
   assert.equal(unfinished.status, 503); assert.equal((await unfinished.json()).error.code, 'hosting_state_unavailable'); checks++;
-  console.log(JSON.stringify({ runtime: 'workerd', activeHttpCompletionChecks: 5, totalWebChecks: checks, liveProviderRequests: 0, nativeVoidStatus: 204 }));
+  finishFailure = false; accountFailure = true;
+  assert.equal((await activeRuntime.dispatchFetch(origin + '/api/admin?section=access', { headers })).status, 503);
+  assert.deepEqual(activeFinishes, [true, true, true, false]); checks++;
+  console.log(JSON.stringify({ runtime: 'workerd', activeHttpCompletionChecks: 6, totalWebChecks: checks, liveProviderRequests: 0, nativeVoidStatus: 204 }));
 } finally { await activeRuntime.dispose(); }
 // Timer/queue handlers run without a browser request context. Exercise their
 // actual exports under workerd with fake RPCs and no provider/queue admission.
