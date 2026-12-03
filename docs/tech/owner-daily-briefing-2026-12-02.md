@@ -40,7 +40,14 @@ At 21:05:50 UTC, nine native five-minute briefing frames had completed, with zer
 
 | Local date and cutoff | Native frame and epoch | Reader snapshot and coverage | Usefulness |
 | --- | --- | --- | --- |
-| 3 December, 08:00 Europe/Berlin | Pending cutoff | — | — |
+| 3 December, 08:00 Europe/Berlin | `cron:daily-briefing:15:5987604` completed at 07:00:58.425 UTC on `e14f6eb` | Owner-only snapshot saved at 07:00:58.217 UTC, awaiting review. 0 topics, 0 updates, 0/39 sources fully checked. | On-time delivery. No approved findings or published recap. |
+
+### 3 December readback
+
+- Both Workers were at 100% on `e14f6eb` with briefing enabled from their 2 December deployments. The exact 07:00 UTC frame matched unpaused epoch 15. Jobs retained its five-minute trigger.
+- The only job and snapshot on the logical date matched the sole enrolled reader, shared the same ID (SHA-256 prefix `e4294f65e13b0938`), and carried the exact 07:00 UTC cutoff. The job was claimed at 07:00:57.676 UTC and finished within the frame. The snapshot had no publication timestamp.
+- The saved coverage split was three partial, 18 blocked and 18 unknown. The input held zero updates and approved findings. There were no updates before the 2 December 20:10:29 UTC enrollment floor and no topic citations to check.
+- Read-only ledger checks found zero source reservations and model calls during the frame. The briefing incurred $0 in provider fees.
 
 Use the native five-minute frame key and processing timestamps, the enrolled reader’s exact logical date and cutoff, and the shared job/snapshot ID when recording each result. A quiet day needs at least one followed source, complete checks, and zero updates. Awaiting-review and failed snapshots remain visible with their source coverage and no publication timestamp. A ready or partial published recap needs source-bound evidence and original links for each of its one to five topics. Record missing or late dates explicitly.
 
