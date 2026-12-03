@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
+import { readerBriefingCoverage, readerBriefingNotice } from '../src/lib/daily-briefing-coverage';
 import type { ReaderSettings } from '../src/lib/types';
 import { briefingCycle, composeDailyBriefing, createDailyBriefingWorker, createDailyBriefingsHandler, dailyBriefingWorkerAuthorized, dailyFindingKey, dispatchDailyBriefings, localBriefingCutoff, type DailyBriefingCandidate, type DailyBriefingInput } from '../netlify/functions/_shared/daily-briefing';
 
@@ -12,6 +13,32 @@ function input(): DailyBriefingInput {
     updates: [{ updateId: 'item-one', sourceId: 'one', sourceName: 'Creator', title: 'Actual update', url: 'https://www.youtube.com/watch?v=abcdEFGH123', publishedAt: '2026-10-31T05:00:00Z', state: 'available', lateArrival: false, topics: ['Devices'], findings: [{ text,
       citation: { updateId: 'item-one', sourceId: 'one', sourceName: 'Creator', title: 'Actual update', url: 'https://www.youtube.com/watch?v=abcdEFGH123', publishedAt: '2026-10-31T05:00:00Z', contentHash, evidenceQuote: 'The updated device uses less power in the reported test.', reviewId, findingKey: dailyFindingKey('item-one', contentHash, text), lateArrival: false } }] }] };
 }
+
+describe('saved briefing coverage in the reader', () => {
+  it('counts in-scope sources and labels social and inactive pilot sources accurately', () => {
+    const [checked] = input().sources;
+    const sources: DailyBriefingInput['sources'] = [
+      checked,
+      { ...checked, sourceId: 'rss', platform: 'RSS' },
+      { ...checked, sourceId: 'blocked', state: 'blocked', reason: 'provider_channel_outside_scope' },
+      { ...checked, sourceId: 'x', platform: 'X', state: 'failed' },
+      { ...checked, sourceId: 'instagram', platform: 'Instagram', state: 'unknown', reason: 'freshness_check_unavailable' },
+    ];
+    const coverage = readerBriefingCoverage(sources);
+    expect(coverage).toMatchObject({ checked: 2, total: 3, notCollected: 2, gap: 'partial' });
+    expect(coverage.rows.map(source => source.status)).toEqual([
+      'checked', 'checked', 'outside_pilot', 'not_collected', 'not_collected',
+    ]);
+    expect(coverage.rows.every(source => !('reason' in source))).toBe(true);
+    expect(readerBriefingCoverage([checked, ...sources.slice(3)])).toMatchObject({ checked: 1, total: 1, gap: null });
+  });
+
+  it('uses the scoped coverage line instead of the legacy all-source sentence', () => {
+    const notice = 'No approved findings were available at this cutoff. 39 sources have incomplete or unknown checks. Earlier scheduled cycles were missed.';
+    expect(readerBriefingNotice(notice)).toBe('No approved findings were available at this cutoff. Earlier scheduled cycles were missed.');
+    expect(readerBriefingNotice('1 source have incomplete or unknown checks.')).toBe('');
+  });
+});
 
 describe('chosen local daily cutoff', () => {
   it('resolves Berlin winter and summer without a fixed UTC offset', () => {
