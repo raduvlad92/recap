@@ -70,6 +70,41 @@ describe.skipIf(!existsSync(join(pgBin, 'initdb')))('analysis status storage on 
     `));
   }
 
+  it('classifies every column in the deployed schema as guarded or mutable', () => {
+    const database = server.fresh(baseline);
+    const sql = query => server.sql(database, query);
+    sql(migration);
+    const coverage = JSON.parse(sql(`
+      with targets as (
+        select t.table_name, t.relation, g.tgattr::smallint[] as guarded,
+          (string_to_array(encode(g.tgargs,'escape'),chr(92)||'000'))[3:g.tgnargs] as mutable
+        from (values
+          ('admin_analysis_reviews','public.admin_analysis_reviews'::regclass,'admin_analysis_review_evidence_immutable'),
+          ('automatic_content_tasks','public.automatic_content_tasks'::regclass,'automatic_content_task_evidence_immutable')
+        ) t(table_name,relation,trigger_name)
+        join pg_trigger g on g.tgrelid=t.relation and g.tgname=t.trigger_name
+        where g.tgtype=19 and g.tgenabled in ('O','A') and not g.tgisinternal
+          and g.tgfoid='recap_internal.guard_analysis_evidence_update()'::regprocedure
+      ), columns as (
+        select table_name,
+          array_agg(a.attname::text order by a.attname collate "C") as all_columns,
+          array_agg(a.attname::text order by a.attname collate "C") filter (where a.attnum=any(guarded)) as immutable_columns,
+          mutable as mutable_columns
+        from targets join pg_attribute a on a.attrelid=relation
+        where a.attnum>0 and not a.attisdropped
+        group by table_name, mutable
+      )
+      select jsonb_agg(to_jsonb(columns) order by table_name) from columns;
+    `));
+    expect(coverage.map(row => row.table_name)).toEqual(['admin_analysis_reviews', 'automatic_content_tasks']);
+    for (const row of coverage) {
+      const { table_name, all_columns, immutable_columns, mutable_columns } = row;
+      // List equality detects both missing columns and duplicate classification.
+      expect([...immutable_columns, ...mutable_columns].sort(), table_name).toEqual(all_columns);
+    }
+    console.info(JSON.stringify({analysisColumnCoverage:coverage}));
+  });
+
   it('updates 50 preexisting rows on each table without rewriting their TOAST heap', () => {
     const before = fixture();
     const after = fixture();

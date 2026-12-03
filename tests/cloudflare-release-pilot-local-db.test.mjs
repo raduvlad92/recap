@@ -83,10 +83,9 @@ describe('checked release and recurring pilot on PostgreSQL 17', () => {
         containerHash:artifact.hashes.sourceContainer,enabled:true},
       workers:Object.fromEntries(Object.entries(versions).map(([kind,version]) => [kind,
         {version,mode:'active',release:previous,sourceVerified:true,bindingsHash:'1'.repeat(64),flags}])) });
-    function resume(expected, revision, nonce) {
-      return query(`public.resume_hosting_release_with_pilot_checked(
-        ${expected.epoch},${quote(expected.release)},${quote(revision)},${quote(nonce)},${jsonSql(plan.pilot)})`);
-    }
+    const resumeQuery = (expected, revision, nonce) => `select public.resume_hosting_release_with_pilot_checked(
+      ${expected.epoch},${quote(expected.release)},${quote(revision)},${quote(nonce)},${jsonSql(plan.pilot)});`;
+    const resume = (...args) => JSON.parse(service(resumeQuery(...args)));
     const calls = [];
     let journal;
     const api = {
@@ -105,7 +104,8 @@ describe('checked release and recurring pilot on PostgreSQL 17', () => {
       verify:async () => true,
       resume:(...args) => { calls.push('resume'); return resume(...args); },
     };
-    return {sql,status,receipt,ledger,plan,calls,api,resume,save:next => { journal=next; },journal:() => journal};
+    return {sql,status,receipt,ledger,plan,calls,api,resume,resumeQuery,session:() => server.session(database),
+      save:next => { journal=next; },journal:() => journal};
   }
 
   it('journals both migrations and carries the exact scope through a release and lost acknowledgement', async () => {
@@ -153,6 +153,31 @@ describe('checked release and recurring pilot on PostgreSQL 17', () => {
     };
     await expect(runRelease(f.plan,f.api,f.save)).rejects.toThrow('release_phase_uncertain');
     expect(f.status()).toMatchObject({control:{paused:true,epoch:24,release:target},pilot:{epoch:23,release:previous}});
+  });
+
+  it('holds every briefing gate row against concurrent writes through the resume commit', async () => {
+    const f = fixture();
+    const session = f.session();
+    try {
+      f.api.resume = async (...args) => {
+        const result = JSON.parse((await session.command(`begin; set local role service_role; ${f.resumeQuery(...args)}`)).trim());
+        expect(result).toMatchObject({control:{paused:false,epoch:24},pilot:{release:target,ready:true}});
+        expect(f.status().control.paused).toBe(true);
+        for (const mutation of [
+          'update public.daily_briefing_control set enabled=false',
+          'update public.daily_briefing_schedules set enabled=false',
+          'delete from recap_internal.daily_briefing_pilot',
+        ]) {
+          expect(() => f.sql(`set lock_timeout='150ms'; ${mutation};`)).toThrow('55P03: canceling statement due to lock timeout');
+        }
+        await session.command('commit;');
+        expect(f.status()).toEqual(result);
+        return result;
+      };
+      expect((await runRelease(f.plan,f.api,f.save)).phase).toBe('complete');
+      f.sql('update public.daily_briefing_control set enabled=false');
+      expect(f.status().pilot.ready).toBe(false);
+    } finally { session.close(); }
   });
 
   it('refuses resume at the monthly operating stop when the scope still matches', async () => {

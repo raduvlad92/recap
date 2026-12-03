@@ -39,6 +39,8 @@ After both promoted Workers pass readback, the checked resume verifies the old s
 
 A lost reply can complete only after readback matches the saved resume revision and the full attached-scope digest on the target epoch. Scope or gate drift stops the release with a checkpoint error. Use the existing checked recovery procedure after reconciling the exact serving state. [Original checked operator receipts](https://github.com/raduvlad92/recap/blob/d9eacd11339e7de211614447556d17eae0c34939/docs/tech/YOUTUBE-PILOT-OPERATIONS-2026-12-02.md)
 
+Future pilot changes require reviewing the automatic restore before the next release. A change outside the reviewed scope or approved gate values makes the restore refuse and leaves processing paused after promotion.
+
 ### Unleased HTTP requests
 
 An interrupted browser request can leave a payload-free HTTP frame queued between admission and lease acquisition. A queued HTTP claim expires after 60 seconds. A late claim or the next hourly collection claim records aged rows as `uncertain` and preserves their original identity. Ordinary release planning excludes these unleased HTTP frames from the queue that must drain. Checked quiesce holds the admission lock and retires any remaining unleased HTTP frames before pausing. Existing leased requests and queued business jobs retain their drain checks. The existing status RPC still reports all rows for audit and initial handover. The migration adds definitions and leaves existing rows intact when applied.

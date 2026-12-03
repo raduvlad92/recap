@@ -105,6 +105,14 @@ begin
     perform 1 from public.reader_collection_policies where user_id=pilot.reader_id for update;
     perform 1 from public.reader_collection_source_state
       where user_id=pilot.reader_id and channel_id=any(pilot.channel_ids) for share;
+    -- Briefing writers take the workspace before the schedule. Hold the
+    -- enrollment, schedule and global gate through the resume commit.
+    perform 1 from public.daily_briefing_schedules where reader_id=pilot.reader_id for share;
+    if not found then raise exception 'release_pilot_gates_changed' using errcode='PT409'; end if;
+    perform 1 from recap_internal.daily_briefing_pilot where singleton and reader_id=pilot.reader_id for share;
+    if not found then raise exception 'release_pilot_gates_changed' using errcode='PT409'; end if;
+    perform 1 from public.daily_briefing_control where id for share;
+    if not found then raise exception 'release_pilot_gates_changed' using errcode='PT409'; end if;
     perform 1 from public.collection_budget_accounts where id='source-proof' for update;
     perform 1 from public.collection_budget_reservations where id=pilot.envelope_id for share;
     perform public.lock_monthly_provider_budget();
