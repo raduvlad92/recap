@@ -23,6 +23,8 @@ const flags: Record<JobKind, string> = {
   'recap-reminders': 'REMINDER_EMAIL_ENABLED', 'keyword-learning': 'KEYWORD_LEARNING_ENABLED',
   'account-lifecycle': 'ACCOUNT_LIFECYCLE_ENABLED',
 };
+const fiveMinuteCron = '*/5 * * * *';
+const fiveMinuteMilliseconds = 300_000;
 export interface QueueItem { id?: string; body: unknown; ack(): void; retry(options?: { delaySeconds?: number }): void }
 export async function enqueue(bindings: Bindings, message: JobMessage, payload: unknown = null): Promise<boolean> {
   if (!bindings.JOBS) throw new Error('Queue binding is missing');
@@ -36,8 +38,8 @@ export async function scheduleJobs(event: { cron: string; scheduledTime: number 
   if (bindings.HOSTING_MODE !== 'active') return;
   const control = await readControl(bindings); assertActive(bindings, control);
   const kinds: JobKind[] = event.cron === '0 * * * *' ? ['hourly-collection']
-    : event.cron === '*/5 * * * *' ? ['content-analysis', 'automatic-content', 'social-collection', 'social-content', 'daily-briefing', 'recap-reminders', 'account-lifecycle'] : [];
-  const slot = Math.floor(event.scheduledTime / 300000);
+    : event.cron === fiveMinuteCron ? ['content-analysis', 'automatic-content', 'social-collection', 'social-content', 'daily-briefing', 'recap-reminders', 'account-lifecycle'] : [];
+  const slot = Math.floor(event.scheduledTime / fiveMinuteMilliseconds);
   try {
     for (const kind of kinds) {
       // Preserve positive runtime gates. Omission never enables a new pipeline.
@@ -45,7 +47,9 @@ export async function scheduleJobs(event: { cron: string; scheduledTime: number 
       await enqueue(bindings, { version: 1, kind, epoch: control.epoch, release: bindings.RELEASE_SHA, key: 'cron:' + kind + ':' + control.epoch + ':' + slot });
     }
   } finally {
-    await recordScheduledPipelineCheck(event, bindings, control);
+    if (event.cron === fiveMinuteCron) {
+      await recordScheduledPipelineCheck(new Date(slot * fiveMinuteMilliseconds), bindings, control);
+    }
   }
 }
 export async function consumeJobs(batch: { messages: QueueItem[] }, bindings: Bindings, services?: PipelineServices): Promise<void> {
