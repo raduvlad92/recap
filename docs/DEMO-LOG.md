@@ -1,5 +1,19 @@
 # Demo and evidence log
 
+## 3 December 2026 · First scheduled automatic drafts
+
+Both Workers served `1a16b54` at 100%, with checkpoint `144261683291` complete. The checked scope reattached at epoch 21, and the 13:00 UTC collection frame finished without errors. The ordinary catch-up delivered two checked takeaways and 45 exact keyword drafts to private review. It settled $0.91, leaving less headroom than the next reservation requires in today's pilot limit. All storage gates passed. [Release and replay evidence](tech/VIDEO-DRAFT-GROUNDING-2026-12-02.md#takeaway-priority-and-checker-cost-3-december-2026)
+
+## 3 December 2026 · Automatic video proof and offline enablement verification
+
+Both production Workers served `1144375` on epoch 20 after checked scope reattachment. The noon hourly frame completed without errors. The three-video proof closed at 12:05 UTC with $0.34 settled, three of four proposals retained, zero unsupported details in manual review, and 15 exact-cited keyword labels each for ShortCircuit and TechLinked. GamersNexus keyword analysis had not started when the checker withheld its takeaway. The offline automatic-worker replay verified that a withheld takeaway does not stop the separate keyword task. [Proof and release scope](tech/VIDEO-DRAFT-GROUNDING-2026-12-02.md#checked-pilot-enablement-3-december-2026)
+
+## 3 December 2026 · Source picker and grouped review release
+
+[GitHub run 47057704313](https://github.com/raduvlad92/recap/actions/runs/47057704313) deployed the exact tested tree. Both Web and Jobs served `004b56c` at 100% on active epoch 16. The daily briefing flag, two cron schedules, one queue consumer and the recurring three-channel collection scope passed readback. The signed-in picker showed 10 studio, 3 person and 1 channel coverage rows. Pasting a link displayed its normalized URL and the unsaved notice with zero application writes. The short sign-in tickets were consumed and the test sessions were revoked. [Verified production release](tech/train-reintegration-2026-12-02.md#3-december-production-readback)
+
+The live backlog query matched 2,725 approvals and 62 rejections. An initial transaction timed out, and the bounded retry stopped on a storage error. Readback confirmed zero decisions, zero operation audit rows and 4,241 drafts still pending. The subsequent guarded operation finished with 1,454 pending, a complete 5,512-row audit export and all scheduled frames healthy during the write window. [Backlog evidence](tech/train-reintegration-2026-12-02.md#backlog-recovery-result)
+
 ## 1 December 2026 · Tech feed recovery
 
 Production authenticated API verification loaded all 635 private archive rows in 27 pages. The two recovered captioned TechLinked videos appeared on the first page. The five scoped collection and analysis migrations matched their saved journal bytes. The recovered Worker deployment and the three-channel one-day pilot both read back active. Scheduled source yield and visible analysis remain pending. [Evidence](tech/TECH-FEED-RECOVERY-2026-12-01.md)

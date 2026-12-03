@@ -10,6 +10,7 @@ import accountLifecycle from '../netlify/functions/account-lifecycle-worker.mts'
 import { assertActive, hostingRpc, readControl, runWithBindings, validMessage, type Bindings, type JobKind, type JobMessage, type RuntimeControl } from './runtime';
 import { json } from '../netlify/functions/_shared/security';
 import { pipelineServices, type PipelineServices } from './pipeline-contract';
+import { recordScheduledPipelineCheck } from './daily-pipeline';
 export { CollectionService, EnrichmentService, GenerationService, VerificationService } from './pipeline-entrypoints';
 
 export const workers = { 'hourly-collection': hourly, 'content-analysis': analysis, 'automatic-content': automatic,
@@ -37,10 +38,14 @@ export async function scheduleJobs(event: { cron: string; scheduledTime: number 
   const kinds: JobKind[] = event.cron === '0 * * * *' ? ['hourly-collection']
     : event.cron === '*/5 * * * *' ? ['content-analysis', 'automatic-content', 'social-collection', 'social-content', 'daily-briefing', 'recap-reminders', 'account-lifecycle'] : [];
   const slot = Math.floor(event.scheduledTime / 300000);
-  for (const kind of kinds) {
-    // Preserve positive runtime gates. Omission never enables a new pipeline.
-    if (bindings[flags[kind]] !== 'true') continue;
-    await enqueue(bindings, { version: 1, kind, epoch: control.epoch, release: bindings.RELEASE_SHA, key: 'cron:' + kind + ':' + control.epoch + ':' + slot });
+  try {
+    for (const kind of kinds) {
+      // Preserve positive runtime gates. Omission never enables a new pipeline.
+      if (bindings[flags[kind]] !== 'true') continue;
+      await enqueue(bindings, { version: 1, kind, epoch: control.epoch, release: bindings.RELEASE_SHA, key: 'cron:' + kind + ':' + control.epoch + ':' + slot });
+    }
+  } finally {
+    await recordScheduledPipelineCheck(event, bindings, control);
   }
 }
 export async function consumeJobs(batch: { messages: QueueItem[] }, bindings: Bindings, services?: PipelineServices): Promise<void> {

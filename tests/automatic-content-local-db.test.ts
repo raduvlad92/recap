@@ -44,7 +44,7 @@ describe.skipIf(!available)('automatic new-content drafts, disposable PostgreSQL
   const dir=new URL('../supabase/migrations/',import.meta.url);for(const name of readdirSync(dir).filter(x=>x.endsWith('.sql')).sort())sql(readFileSync(new URL(name,dir),'utf8'));
  },40000);
  beforeEach(()=>{
-  sql(`truncate public.hosting_work cascade;truncate public.collection_budget_reservations cascade;truncate recap_internal.monthly_provider_budget_alerts;truncate public.keyword_learning_sessions cascade;truncate public.reader_workspaces cascade;truncate public.reader_source_updates cascade;truncate public.reader_content_analysis_calls cascade;truncate public.reader_content_analysis_policies;truncate public.content_analysis_provider_cooldowns;
+  sql(`truncate public.hosting_work cascade;truncate public.collection_budget_reservations cascade;truncate recap_internal.monthly_provider_budget_alerts;truncate recap_internal.automatic_video_pilot;truncate public.keyword_learning_sessions cascade;truncate public.reader_workspaces cascade;truncate public.reader_source_updates cascade;truncate public.reader_content_analysis_calls cascade;truncate public.reader_collection_policies cascade;truncate public.reader_content_analysis_policies;truncate public.content_analysis_provider_cooldowns;
    insert into public.content_analysis_budget(id,enabled,daily_limit_usd,lifetime_limit_usd)values(true,true,5,10)on conflict(id)do update set enabled=true,daily_limit_usd=5,lifetime_limit_usd=10;
    insert into public.reader_workspaces(user_id,state)values(${q(owner)},${j(workspace)});
    insert into public.reader_content_analysis_policies(user_id,enabled,daily_limit_usd,lifetime_limit_usd,per_call_limit_usd,model)values(${q(owner)},true,5,10,.1,${q(model)});
@@ -66,6 +66,109 @@ describe.skipIf(!available)('automatic new-content drafts, disposable PostgreSQL
  const proofReceipt=(p:any)=>json(`select public.read_video_analysis_proof(${proofScope(p)});`);
  const closeProof=(p:any)=>json(`select public.close_video_analysis_proof(${proofScope(p)});`);
  const proofReserve=(t:any,key:string)=>reserve(t,key,`automatic-video:v1:${t.task.task}:draft:0:3`);
+ const pilotChannels=['UCdBK94H6oZT2Q7l0-b0xmMg','UCeeFfhMcJa1kjtfZAGskOCA','UChIs72whgZI9w6d6FhwGGHA'];
+ const pilotSync=(release=proofRelease)=>json(`select public.sync_automatic_video_pilot(${q(release)})`);
+ const pilotClaim=(release=proofRelease)=>json(`select public.claim_automatic_video_pilot_task(${q(release)})`);
+ function installPilot() {
+  sql(`insert into public.reader_collection_policies(user_id,enabled) values(${q(owner)},true);
+   insert into public.reader_collection_source_state(user_id,source_id,channel_id,fingerprint)
+    values(${q(owner)},'automatic-source',${q(pilotChannels[0])},repeat('a',64));
+   update public.hosting_runtime_control set owner='cloudflare',epoch=6,release=${q(proofRelease)},paused=false,old_host_fenced=true;
+   insert into recap_internal.hourly_youtube_pilot(reader_id,epoch,release,channel_ids,envelope_id,proof_day,recurring)
+    values(${q(owner)},6,${q(proofRelease)},array[${pilotChannels.map(q).join(',')}],gen_random_uuid(),current_date,true);`);
+ }
+ function addVideo(id:string,sourceId='automatic-source') {
+  const updated={...record,id,sourceId};
+  sql(`insert into public.reader_source_updates(user_id,id,source_id,collection_id,published_at,record)
+    values(${q(owner)},${q(id)},${q(sourceId)},'fixture',${q(record.publishedAt)},${j(updated)});`);
+ }
+ function seedPilotSpend(catchUp:boolean,ago:string,amounts:number[]) {
+  sql(`with billed as (
+    insert into public.reader_content_analysis_calls
+      (user_id,call_key,lease_token,model,source_revision,maximum_usd,state,actual_usd,created_at)
+    select ${q(owner)},'billed-fixture-'||fixture.ordinality,gen_random_uuid(),${q(model)},repeat('b',64),.10,'settled',
+      fixture.cost,clock_timestamp()-${q(ago)}::interval
+    from unnest(array[${amounts.join(',')}]::numeric[]) with ordinality as fixture(cost,ordinality)
+    returning id
+   ) insert into recap_internal.automatic_video_pilot_calls(call_id,catch_up)
+    select id,${catchUp} from billed;`);
+ }
+ it('admits only bound pilot videos while leaving other opt-ins on the legacy route',()=>{
+  installPilot();
+  sql(`update public.reader_workspaces set state=${j({...workspace,followedSourceIds:[...workspace.followedSourceIds,'other-source'],
+   customSources:[...workspace.customSources,{...workspace.customSources[0],id:'other-source'}]})};
+   insert into public.reader_collection_source_state(user_id,source_id,channel_id,fingerprint)
+    values(${q(owner)},'other-source','UCabcdefghijklmnopqrstuv',repeat('b',64));`);
+  addVideo('unlisted-video','other-source');
+  expect(pilotSync('f'.repeat(40))).toEqual({synchronized:0});
+  expect(()=>sql(`set role authenticated;select public.sync_automatic_video_pilot(${q(proofRelease)});`)).toThrow(/permission denied/);
+  expect(sync()).toEqual({synchronized:4});
+  expect(pilotSync()).toEqual({synchronized:2});
+  expect(pilotSync()).toEqual({synchronized:0});
+  expect(pilotClaim()).toMatchObject({claimed:true,task:{update_id:'automatic-video'}});
+  expect(claim()).toMatchObject({claimed:true,task:{update_id:'unlisted-video'}});
+  const activated=sql('select activated_at from recap_internal.automatic_video_pilot');
+  const next='f'.repeat(40);
+  sql(`update public.hosting_runtime_control set epoch=7,release=${q(next)};`);
+  expect(pilotClaim(next)).toEqual({claimed:false});
+  sql(`update recap_internal.hourly_youtube_pilot set epoch=7,release=${q(next)};`);
+  expect(pilotSync(next)).toEqual({synchronized:0});
+  expect(sql('select activated_at from recap_internal.automatic_video_pilot')).toBe(activated);
+ });
+ it('rolls back the complete reservation when the pilot daily cap runs out',()=>{
+  installPilot();pilotSync();
+  const t=pilotClaim();
+  seedPilotSpend(false,'0 seconds',Array(10).fill(.091));
+  expect(()=>proofReserve(t,'pilot-daily')).toThrow(/Automatic video pilot daily budget exhausted/);
+  expect(sql('select count(*) from public.keyword_learning_requests')).toBe('0');
+  expect(sql('select count(*) from public.reader_content_analysis_calls')).toBe('10');
+  expect(pilotClaim()).toEqual({claimed:false,reason:'analysis_daily_budget_exhausted'});
+ });
+ it('prioritizes pilot recaps and holds each keyword task until its recap is terminal',()=>{
+  installPilot();pilotSync();
+  const first=pilotClaim();
+  expect(first).toMatchObject({claimed:true,task:{update_id:'automatic-video',task:'recap'}});
+  expect(pilotClaim()).toEqual({claimed:false});
+  finish(first,null,'automatic_recap_empty_requires_review');
+  addVideo('second-pilot-video');pilotSync();
+  const second=pilotClaim();
+  expect(second).toMatchObject({claimed:true,task:{update_id:'second-pilot-video',task:'recap'}});
+  const keywords=pilotClaim();
+  expect(keywords).toMatchObject({claimed:true,task:{update_id:'automatic-video',task:'keywords'}});
+  expect(pilotClaim()).toEqual({claimed:false});
+  finish(second,null,'analysis_daily_budget_exhausted');
+  expect(pilotClaim()).toEqual({claimed:false});
+ });
+ it('serializes competing scoped reservations against the same daily budget',async()=>{
+  installPilot();addVideo('second-pilot-video');pilotSync();
+  const first=pilotClaim(),second=pilotClaim();
+  expect(first.claimed && second.claimed).toBe(true);
+  seedPilotSpend(false,'0 seconds',Array(9).fill(.09));
+  const attempt=(task:typeof first,key:string)=>new Promise<string>((resolve,reject)=>{
+   const child=execFile('psql',args,{encoding:'utf8'},(error,out,err)=>error?reject(new Error(err)):resolve(out));
+   child.stdin?.end('set role service_role;begin;'+reserveStatement(task,key,`automatic-video:v1:${task.task.task}:draft:0:3`)
+     +'select pg_sleep(.1);commit;');
+  });
+  const results=await Promise.allSettled([attempt(first,'pilot-race-first'),attempt(second,'pilot-race-second')]);
+  expect(results.filter(result=>result.status==='fulfilled')).toHaveLength(1);
+  expect(results.find(result=>result.status==='rejected')).toMatchObject({reason:expect.objectContaining({
+   message:expect.stringContaining('Automatic video pilot daily budget exhausted'),
+  })});
+  expect(sql('select count(*) from public.keyword_learning_requests')).toBe('1');
+ });
+ it('stops catch-up at its total cap and still admits videos collected after activation',()=>{
+  installPilot();pilotSync();
+  const t=pilotClaim();
+  seedPilotSpend(true,'2 days',[...Array(14).fill(.1),.01]);
+  expect(()=>proofReserve(t,'pilot-catchup')).toThrow(/Automatic video pilot catch-up budget exhausted/);
+  expect(pilotClaim()).toEqual({claimed:false});
+  addVideo('new-regular-video');
+  expect(pilotSync()).toEqual({synchronized:2});
+  const fresh=pilotClaim();
+  expect(fresh).toMatchObject({claimed:true,task:{update_id:'new-regular-video'}});
+  expect(proofReserve(fresh,'pilot-ordinary').claimed).toBe(true);
+  expect(sql('select count(*) from recap_internal.automatic_video_pilot_calls where not catch_up')).toBe('1');
+ });
  it('keeps the proof inert until a distinct authorization of the exact manifest and old-host-fenced release',()=>{
   const p=prepareProof();
   expect(prepareProof()).toEqual(p);

@@ -21,6 +21,7 @@ export interface HostRuntime {
   /** Private named Worker entrypoints. Admission and immutable receipts stay
    * in their original domain stores; no transport retry may create new work. */
   analysis?: (input: KeywordLearningInput) => Promise<Response>;
+  automaticVideoPilotRelease?: string;
   enrichInstagram?: (raw: unknown, actorRef: string) => Promise<ReturnType<typeof normalizeInstagramProviderContent>>;
 }
 

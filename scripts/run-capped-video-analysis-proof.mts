@@ -2,8 +2,9 @@ import { execFileSync } from 'node:child_process';
 import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { database } from '../netlify/functions/_shared/admin-data';
-import { createAutomaticLearningCaller, generateAutomaticContent, type AutomaticContentClaim } from '../netlify/functions/_shared/automatic-content';
+import { createAutomaticLearningCaller, generateAutomaticContent, readVideoRecapBudget, type AutomaticContentClaim } from '../netlify/functions/_shared/automatic-content';
 import { AnalysisError } from '../netlify/functions/_shared/content-analysis-model';
+import type { VideoRecapBudget } from '../netlify/functions/_shared/recap-quality';
 import { publicHttpsUrl, runtimeEnv } from '../netlify/functions/_shared/security';
 
 type ProofReceipt = {
@@ -25,6 +26,7 @@ interface ProofRun {
 interface ProofDependencies {
   db: Pick<ReturnType<typeof database>, 'rpc'>;
   call: ReturnType<typeof createAutomaticLearningCaller>;
+  videoBudget?: (claim: AutomaticContentClaim) => Promise<VideoRecapBudget | null>;
   now: () => number;
 }
 
@@ -34,6 +36,7 @@ const RELEASE = /^[a-f0-9]{40}$/;
 
 export async function runCappedVideoAnalysisProof(run: ProofRun, deps: ProofDependencies) {
   const scope = { p_id: run.id, p_manifest: run.manifest };
+  const videoBudget = deps.videoBudget;
   const rpc = async <T,>(name: string, args: Record<string, unknown>) => {
     const { data, error } = await deps.db.rpc(name, args);
     if (error) throw new Error(name + ' failed (' + (error.code || 'unconfirmed') + '). Read the proof receipt before taking another action.');
@@ -59,7 +62,7 @@ export async function runCappedVideoAnalysisProof(run: ProofRun, deps: ProofDepe
     try {
       result = await generateAutomaticContent(claim, deps.call, () => {
         if (deps.now() + 130_000 >= deadline) throw new AnalysisError('video_proof_task_deadline');
-      });
+      }, videoBudget ? { videoBudget: () => videoBudget(claim) } : {});
     } catch (error) {
       code = error instanceof AnalysisError ? error.code : 'video_proof_unconfirmed';
     }
@@ -96,7 +99,7 @@ async function main() {
   }
   const db = database(runtimeEnv);
   const result = await runCappedVideoAnalysisProof({ id, manifest, release }, {
-    db, call: createAutomaticLearningCaller(runtimeEnv, db), now: Date.now,
+    db, call: createAutomaticLearningCaller(runtimeEnv, db), videoBudget: claim => readVideoRecapBudget(db, claim), now: Date.now,
   });
   console.log(JSON.stringify(result));
 }

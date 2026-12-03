@@ -1,6 +1,14 @@
 # Current status
 
-## Current production checkpoint · 1 December
+## Current production checkpoint · 3 December
+
+Private automatic drafts are live on `1a16b54`, epoch 21, for TechLinked, ShortCircuit and GamersNexus. The first catch-up settled $0.91. Five of seven attempted tasks produced two independently checked takeaways and 45 exact-cited keyword drafts for review. One keyword task reached its own cap and another is held at the UTC-day cap. The evening import and readbacks remain scheduled. The next candidate gives queued takeaways priority and reduces repeated checker context. [Proof and operating gates](docs/tech/VIDEO-DRAFT-GROUNDING-2026-12-02.md#checked-pilot-enablement-3-december-2026)
+
+The source picker and grouped review queue shipped together in [PR #78](https://github.com/raduvlad92/recap/pull/78). Cloudflare served `004b56c` on active epoch 16, and the same three-channel collection scope was reattached with its existing allowance. A signed-in check verified studio, person and channel coverage and a pasted link that stayed unsaved. [Release evidence](docs/tech/train-reintegration-2026-12-02.md#3-december-production-readback)
+
+The approved backlog operation recovered from the storage stop and completed in 74 guarded transactions. It approved 2,725 keywords, rejected 45 empty keyword drafts and individually rejected 17 empty recap drafts. Pending fell from 4,241 to 1,454. The December 2 held recap is still pending. [Backlog evidence](docs/tech/train-reintegration-2026-12-02.md#backlog-recovery-result)
+
+## Earlier production checkpoint · 1 December
 
 The Tech archive pagination fix is live. An authenticated API check read 635 unique rows in 27 pages and found both recovered TechLinked videos on page one. The collection and analysis Worker release is active after a checked checkpoint continuation. The one-day pilot is enabled for TechLinked, ShortCircuit and GamersNexus. Scheduled yield, four missing caption tracks, broader caption completeness and visible takeaways and keywords remain open. The ten-video analysis estimate exceeds the $0.75 proof cap. [Production evidence](docs/tech/TECH-FEED-RECOVERY-2026-12-01.md#production-follow-through)
 

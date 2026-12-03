@@ -1,5 +1,17 @@
 # Decisions and interview
 
+## 3 December 2026 — process takeaways before keywords and reduce checker calls
+
+The pilot keeps its existing spending ceilings. A video's keyword task waits for its takeaway task to reach a terminal outcome, and the pilot claims eligible takeaways ahead of keywords. The cost target is $0.15 per video. Batch exact-cited keyword candidates into one strict checker request. Check each takeaway against the context of its cited passage and preserve the original-transcript veto. Replay all seven saved videos and compare the 45 keyword drafts awaiting review before requesting release. [Offline cost and retention replay](tech/VIDEO-DRAFT-GROUNDING-2026-12-02.md#takeaway-priority-and-checker-cost-3-december-2026)
+
+## 3 December 2026 — enable review-first automatic drafts on the three YouTube pilot channels
+
+The PM accepted a three-of-four checker pass rate for the bounded proof because the checker withheld the only unsupported claim and manual review found zero unsupported details in the retained proposals. Authorize the same three channels only, with private review, a $1.50 one-time catch-up and existing global and monthly limits. Keep the extractive fallback for a daily checker pass rate below 60% or results too sparse to be useful. [Proof and release checks](tech/VIDEO-DRAFT-GROUNDING-2026-12-02.md#checked-pilot-enablement-3-december-2026)
+
+## 2 December 2026 — approve the November 25 review shortcuts
+
+The owner approved exact-cited keyword drafts from the November 25 replay and rejection of empty terminal-failure drafts from that replay. The PM confirmed that only empty terminal-failure recaps qualify for rejection in this operation, each individually through the single-review function. RB1 approves no recaps. The remaining replay and other dates stay pending. On December 3 the PM authorized the checked #78 release independently of the backlog decision and required reconciliation before any bulk decisions. The apparent drop came from comparing the analysis table to the full inbox. The one additional row was a held terminal recap failure from the authorized proof. After the storage stop, the PM retained Free/Nano and authorized guarded RB1 transactions. The storage hold remains for other bulk writes. [Recorded scope and recovery guards](tech/train-reintegration-2026-12-02.md#backlog-recovery-guards)
+
 ## 1 December 2026 — repair the Tech feed
 
 The founder authorized recovering the archive, newer videos, caption coverage, takeaways and keywords after reviewing the live diagnosis. Use the existing provider budget and explicit content review. [Recovery scope and evidence](tech/TECH-FEED-RECOVERY-2026-12-01.md)

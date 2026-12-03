@@ -266,6 +266,17 @@ export function videoKeywordCandidateCount(chunk:KeywordProductionChunk,values:C
  return combinedInventory(chunk,values,'context_roles','context-roles-v2').length;
 }
 
+export function videoKeywordCandidateNames(chunk:KeywordProductionChunk,values:ChunkInventories):string[] {
+ return combinedInventory(chunk,values,'context_roles','context-roles-v2').map(row=>row.name);
+}
+
+export function videoKeywordBatchedChecker(content:string,names:string[]):GenerationRequest {
+ const lessons=[...CURRENT_CHECKER_LESSONS,
+  'A marked gap separates non-adjacent passages. Use the actual words and naming context inside a passage. Never join text across a gap or infer an identity from omitted text.'];
+ const request=keywordCheckerRequest({content,names,lessons,maxOutputTokens:2000,includeReasons:false}) as GenerationRequest;
+ return requestCapacity(boundedVideoKeywordCheck(request,names));
+}
+
 export function videoKeywordBatchVerdicts(value:unknown,count:number,offset:number) {
  // Validate consecutive local IDs before remapping to their unchanged
  // positions in the complete candidate list. No shard may fill another's slot.
@@ -339,10 +350,11 @@ function validateChecker(value:unknown,names:string[]):void {
  }
 }
 
-export function finalizeKeywordProductionChunk(update:SourceUpdate,chunk:KeywordProductionChunk,values:ChunkInventories&{checker:unknown},policy:KeywordProductionCheckerPolicy='standard',sectionSweepChunks?:unknown,profile:KeywordProductionGenerationProfile='legacy-v1'):KeywordProductionChunkResult {
+export function finalizeKeywordProductionChunk(update:SourceUpdate,chunk:KeywordProductionChunk,values:ChunkInventories&{checker:unknown},policy:KeywordProductionCheckerPolicy='standard',sectionSweepChunks?:unknown,profile:KeywordProductionGenerationProfile='legacy-v1',checkedNames?:ReadonlySet<string>):KeywordProductionChunkResult {
  profile=validateKeywordProductionGenerationProfile(profile);checkedChunk(update,chunk,profile);
  if(!['standard','alias-boundaries-v1','strict-context-v1'].includes(policy))return analysisFailure('keyword_production_checker_policy_invalid');
- const secondExtractorMethod=secondExtractionMethod(update,chunk,sectionSweepChunks,profile),candidates=combinedInventory(chunk,values,secondExtractorMethod,profile).map(row=>row.name);
+ const secondExtractorMethod=secondExtractionMethod(update,chunk,sectionSweepChunks,profile),candidates=combinedInventory(chunk,values,secondExtractorMethod,profile)
+  .map(row=>row.name).filter(name=>!checkedNames||checkedNames.has(name));
  const checker=decodedChecker(values.checker,candidates,profile);
  validateChecker(checker,candidates);
  const rendered=renderSource(chunk.content).text;

@@ -42,6 +42,27 @@ describe('Cloudflare host boundaries', () => {
     expect(result.status).toBe(status); expect(await result.json()).toEqual({ fixture: true });
     expect(calls.find(call => call.name === 'finish_hosting_work')?.args.p_completed).toBe(true);
   });
+  it('registers the HTTP lease lifetime before the handler runs and closes it when the client aborts', async () => {
+    const calls = mockRpc({ admit_hosting_work: true, begin_hosting_work: { token: 'fixture-lease' }, finish_hosting_work: new Response(null, { status: 204 }) });
+    const controller = new AbortController();
+    const context = { waitUntil: vi.fn<(work: Promise<unknown>) => void>() };
+    const handler = vi.spyOn(handlers, 'reminder-events').mockImplementation(request => new Promise((_, reject) => {
+      request.signal.addEventListener('abort', () => reject(request.signal.reason), { once: true });
+    }));
+    const response = handleWeb(new Request('https://recap.filternode.dev/api/reminder-events', {
+      method: 'POST', signal: controller.signal,
+    }), active(), context);
+    await vi.waitFor(() => expect(handler).toHaveBeenCalledTimes(1));
+    const lifetimes = context.waitUntil.mock.calls.map(([work]) => work);
+    controller.abort();
+    await Promise.all(lifetimes);
+    expect((await response).status).toBe(502);
+    expect(lifetimes).toHaveLength(1);
+    expect(calls.filter(call => call.name === 'finish_hosting_work').map(call => call.args)).toEqual([{
+      p_key: calls.find(call => call.name === 'begin_hosting_work')?.args.p_key,
+      p_token: 'fixture-lease', p_epoch: 2, p_completed: false,
+    }]);
+  });
   it('keeps concurrent request bindings separate and restores the outer context', async () => {
     const result = await Promise.all(['one', 'two'].map(value => withHostRuntime({ env: () => value }, async () => {
       await new Promise(resolve => setTimeout(resolve, value === 'one' ? 5 : 1)); return runtimeEnv('ANY');
