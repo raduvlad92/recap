@@ -65,9 +65,10 @@ export class ReaderReleaseDb {
   return this.run('psql', ['-X', '-qAt', '-v', 'ON_ERROR_STOP=1', '-v', 'VERBOSITY=verbose',
    '-h', this.socket, '-p', '55439', '-U', 'postgres', '-d', database], input);
  }
- fresh() {
+ fresh(template = 'reader_core') {
+  assert.match(template, /^(reader_core|reader_test_[0-9]+)$/);
   const name = 'reader_test_' + ++this.sequence;
-  this.sql('postgres', `create database ${name} template reader_core;`);
+  this.sql('postgres', `create database ${name} template ${template};`);
   return name;
  }
  capture(database) {

@@ -81,4 +81,31 @@ create trigger automatic_content_task_evidence_immutable
     'state', 'session_id', 'lease_token', 'lease_until', 'lease_claims', 'review_count', 'error_code', 'updated_at'
   );
 
+-- These two tables always use user_id and reject all writes for deleted
+-- owners. Preserve both owner locks and the same rejection without expanding
+-- the whole row in the generic account fence.
+create function recap_internal.fence_analysis_account_write() returns trigger
+language plpgsql security definer set search_path='' as $$
+declare old_owner text;
+begin
+  if tg_op='UPDATE' then old_owner:=old.user_id; end if;
+  perform recap_internal.lock_account_writer(old_owner);
+  if new.user_id is distinct from old_owner then
+    perform recap_internal.lock_account_writer(new.user_id);
+  end if;
+  if exists(select 1 from recap_internal.account_deletions where user_id in (new.user_id,old_owner)) then
+    raise exception 'Account deletion requested' using errcode='PT403';
+  end if;
+  return new;
+end
+$$;
+revoke all on function recap_internal.fence_analysis_account_write() from public,anon,authenticated,service_role;
+
+drop trigger zz_account_write_fence on public.admin_analysis_reviews;
+create trigger zz_account_write_fence before insert or update on public.admin_analysis_reviews
+  for each row execute function recap_internal.fence_analysis_account_write();
+drop trigger zz_account_write_fence on public.automatic_content_tasks;
+create trigger zz_account_write_fence before insert or update on public.automatic_content_tasks
+  for each row execute function recap_internal.fence_analysis_account_write();
+
 commit;

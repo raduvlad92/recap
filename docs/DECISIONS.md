@@ -1,5 +1,9 @@
 # Decisions and interview
 
+## 3 December 2026 — carry the recurring YouTube scope through checked releases
+
+The PM asked checked releases to restore the already-running scope in the release transaction. A mismatch leaves processing paused after promotion. The controller preserves an operator pause and the original budget and provider gates. The 72-hour observation restarts after the first verified production carry-forward. [Release protocol](tech/CLOUDFLARE-RELEASE-CONTROLLER.md#recurring-youtube-scope-restoration)
+
 ## 3 December 2026 — process takeaways before keywords and reduce checker calls
 
 The pilot keeps its existing spending ceilings. A video's keyword task waits for its takeaway task to reach a terminal outcome, and the pilot claims eligible takeaways ahead of keywords. The cost target is $0.15 per video. Batch exact-cited keyword candidates into one strict checker request. Check each takeaway against the context of its cited passage and preserve the original-transcript veto. Replay all seven saved videos and compare the 45 keyword drafts awaiting review before requesting release. [Offline cost and retention replay](tech/VIDEO-DRAFT-GROUNDING-2026-12-02.md#takeaway-priority-and-checker-cost-3-december-2026)

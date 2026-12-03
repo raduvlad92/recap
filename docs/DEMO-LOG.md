@@ -1,5 +1,9 @@
 # Demo and evidence log
 
+## 3 December 2026 · Checked restoration rehearsal
+
+Disposable PostgreSQL 17 and simulated Worker promotion exercised the controller from pause to readback and resume. The pilot carried the same reader, channels, and held envelope to the new epoch. A lost resume reply was recovered from the original checkpoint, and a drifted scope stopped with processing paused. In a separate 50-row test on the current schema, both review and task status updates added zero bytes to their TOAST heaps after the scalar validator and account-fence changes. [Release protocol](tech/CLOUDFLARE-RELEASE-CONTROLLER.md#recurring-youtube-scope-restoration)
+
 ## 3 December 2026 · First scheduled automatic drafts
 
 Both Workers served `1a16b54` at 100%, with checkpoint `144261683291` complete. The checked scope reattached at epoch 21, and the 13:00 UTC collection frame finished without errors. The ordinary catch-up delivered two checked takeaways and 45 exact keyword drafts to private review. It settled $0.91, leaving less headroom than the next reservation requires in today's pilot limit. All storage gates passed. [Release and replay evidence](tech/VIDEO-DRAFT-GROUNDING-2026-12-02.md#takeaway-priority-and-checker-cost-3-december-2026)

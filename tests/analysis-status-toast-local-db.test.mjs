@@ -1,10 +1,12 @@
-import { existsSync, readFileSync } from 'node:fs';
+import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { ReaderReleaseDb, jsonSql } from './helpers/reader-release-db.mjs';
+import { ReaderReleaseDb, jsonSql, readerSources } from './helpers/reader-release-db.mjs';
 
 const pgBin = process.env.READER_TEST_PG_BIN || '/opt/homebrew/opt/postgresql@17/bin';
-const migration = readFileSync(new URL('../supabase/migrations/20261203081637_scalar_analysis_status_updates.sql', import.meta.url), 'utf8');
+const migrations = new URL('../supabase/migrations/', import.meta.url);
+const scalarFile = '20261203140050_scalar_analysis_status_updates.sql';
+const migration = readFileSync(new URL(scalarFile, migrations), 'utf8');
 const reader = 'analysis-storage-fixture';
 const workspace = { version: 1, followedSourceIds: ['test-source'], customSources: [], importedUpdates: [],
   savedUpdateIds: [], readLaterIds: [], settings: {} };
@@ -13,12 +15,19 @@ const reviewUpdate = "update public.admin_analysis_reviews set status = 'approve
 const taskUpdate = "update public.automatic_content_tasks set state = 'blocked', error_code = 'analysis_budget_exhausted';";
 
 describe.skipIf(!existsSync(join(pgBin, 'initdb')))('analysis status storage on disposable PostgreSQL 17', () => {
-  let server;
-  beforeAll(() => { server = new ReaderReleaseDb(); }, 40_000);
+  let server, baseline;
+  beforeAll(() => {
+    server = new ReaderReleaseDb();
+    baseline = server.fresh();
+    for (const sql of readerSources()) server.sql(baseline, sql);
+    for (const file of readdirSync(migrations).filter(file => file.endsWith('.sql') && file >= '20261111023125' && file < scalarFile).sort()) {
+      server.sql(baseline, readFileSync(new URL(file, migrations), 'utf8'));
+    }
+  }, 45_000);
   afterAll(() => server?.close());
 
   function fixture(count = 50) {
-    const database = server.fresh();
+    const database = server.fresh(baseline);
     const sql = query => server.sql(database, query);
     sql(`
       alter table public.admin_analysis_reviews set (autovacuum_enabled = false, toast.autovacuum_enabled = false);
@@ -120,5 +129,25 @@ describe.skipIf(!existsSync(join(pgBin, 'initdb')))('analysis status storage on 
       set state = 'running', session_id = '${sessionId}', lease_token = gen_random_uuid(), lease_until = now() + interval '5 minutes';`);
     expect(() => service("update public.automatic_content_tasks set state = 'queued', session_id = null, lease_token = null, lease_until = null;"))
       .toThrow(/PT409: Automatic source evidence and session are immutable/);
+  });
+
+  it('retains the account-deletion fence for writes to both tables', () => {
+    const sql = fixture(1);
+    sql(migration);
+    sql(`insert into recap_internal.account_deletions(user_id,identity_issuer,identity_subject,id)
+      values ('${reader}','https://issuer.example.test','fixture-subject',gen_random_uuid());`);
+    const service = query => sql('set role service_role; ' + query);
+    expect(() => service(reviewUpdate)).toThrow(/PT403: Account deletion requested/);
+    expect(() => service(taskUpdate)).toThrow(/PT403: Account deletion requested/);
+    expect(() => service(`
+      insert into public.admin_analysis_reviews(user_id,update_id,source_id,content_hash,kind,dedupe_key,source_snapshot,reason)
+      select user_id,update_id,source_id,content_hash,kind,'deleted-account',source_snapshot,reason
+      from public.admin_analysis_reviews;
+    `)).toThrow(/PT403: Account deletion requested/);
+    expect(() => service(`
+      insert into public.automatic_content_tasks(user_id,update_id,source_id,content_hash,source_revision,source_fingerprint,source_snapshot,task)
+      select user_id,update_id,source_id,content_hash,source_revision,source_fingerprint,source_snapshot,'recap'
+      from public.automatic_content_tasks;
+    `)).toThrow(/PT403: Account deletion requested/);
   });
 });

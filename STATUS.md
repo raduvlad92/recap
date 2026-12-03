@@ -1,5 +1,7 @@
 # Current status
 
+The December 4 release candidate adds checked carry-forward for the existing three-channel recurring YouTube pilot. The controller's PostgreSQL rehearsal tests a full release and a lost resume reply. The production 72-hour observation window starts after verified deployment and automatic restoration. [Release protocol](docs/tech/CLOUDFLARE-RELEASE-CONTROLLER.md#recurring-youtube-scope-restoration)
+
 ## Current production checkpoint · 3 December
 
 Private automatic drafts are live on `1a16b54`, epoch 21, for TechLinked, ShortCircuit and GamersNexus. The first catch-up settled $0.91. Five of seven attempted tasks produced two independently checked takeaways and 45 exact-cited keyword drafts for review. One keyword task reached its own cap and another is held at the UTC-day cap. The evening import and readbacks remain scheduled. The next candidate gives queued takeaways priority and reduces repeated checker context. [Proof and operating gates](docs/tech/VIDEO-DRAFT-GROUNDING-2026-12-02.md#checked-pilot-enablement-3-december-2026)

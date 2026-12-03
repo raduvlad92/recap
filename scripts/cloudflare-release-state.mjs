@@ -2,10 +2,34 @@ import { createHash, randomUUID } from 'node:crypto';
 
 const sha = value => typeof value === 'string' && /^[a-f0-9]{40}$/.test(value);
 const uuid = value => typeof value === 'string' && /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/.test(value);
+const hash = value => typeof value === 'string' && /^[a-f0-9]{64}$/.test(value);
 const digest = value => createHash('sha256').update(JSON.stringify(value)).digest('hex');
 export const executionFlags = ['APIFY_RUNTIME_ENABLED', 'HOURLY_COLLECTION_ENABLED', 'CONTENT_ANALYSIS_ENABLED', 'AUTOMATIC_CONTENT_ENABLED', 'SOCIAL_COLLECTION_ENABLED', 'SOCIAL_CONTENT_ENABLED', 'DAILY_BRIEFING_ENABLED', 'REMINDER_EMAIL_ENABLED', 'KEYWORD_LEARNING_ENABLED'];
 export class ReleaseError extends Error { constructor(code) { super(code); this.code = code; } }
 const requireState = (condition, code) => { if (!condition) throw new ReleaseError(code); };
+
+function pilotIdentity(receipt) {
+  const { state, epoch, release, digest } = receipt || {};
+  requireState(typeof receipt?.ready === 'boolean' && typeof receipt?.busy === 'boolean', 'invalid_release_pilot_receipt');
+  if (state === 'absent') return { state };
+  requireState(['one-day', 'recurring'].includes(state) && Number.isSafeInteger(epoch) && epoch > 0 && sha(release) && hash(digest), 'invalid_release_pilot_receipt');
+  return { state, epoch, release, digest };
+}
+
+function checkPilot(status, plan, carried = false) {
+  // Compatibility with checkpoints written by the previous controller.
+  if (!plan.pilot) return;
+  const expected = carried && plan.pilot.state === 'recurring'
+    ? { ...plan.pilot, epoch: expectedControl(plan, true).epoch, release: plan.target }
+    : plan.pilot;
+  requireState(JSON.stringify(pilotIdentity(status.pilot)) === JSON.stringify(expected), 'release_pilot_scope_changed');
+}
+
+function checkPilotReady(status, plan) {
+  if (!plan.pilot || plan.expected.paused) return;
+  requireState(status.pilot.ready, 'release_pilot_gates_changed');
+  requireState(!status.pilot.busy, 'release_pilot_provider_work_pending');
+}
 
 /** Normal release only. Initial ownership transfer/retirement have additional
  * parity/fencing/acceptance gates and cannot enter through this coordinator. */
@@ -43,6 +67,12 @@ export function planRelease(artifact, snapshot) {
     if (priorAutomaticContent !== undefined) policy.AUTOMATIC_CONTENT_ENABLED = String(artifact.ownerPilotVideoAnalysis);
   }
   if (policy.REMINDER_EMAIL_ENABLED !== 'false') blockers.push('reminders_must_remain_off');
+  const pilot = snapshot.pilot === undefined ? undefined : pilotIdentity(snapshot.pilot);
+  if (!control.paused && pilot?.state === 'recurring') {
+    if (pilot.epoch !== control.epoch || pilot.release !== control.release) blockers.push('release_pilot_not_attached');
+    if (!snapshot.pilot.ready || policy.HOURLY_COLLECTION_ENABLED !== 'true' || policy.APIFY_RUNTIME_ENABLED !== 'true') blockers.push('release_pilot_gates_changed');
+    if (snapshot.pilot.busy) blockers.push('release_pilot_provider_work_pending');
+  }
   // Never infer verified transport from a flag alone. The live adapter must
   // independently compare source-image/code proof before making this receipt.
   const pin = snapshot.sourcePin;
@@ -56,6 +86,7 @@ export function planRelease(artifact, snapshot) {
     bindings: { web: workers.web.bindingsHash, jobs: workers.jobs.bindingsHash },
     artifactHashes: { web: artifact.hashes?.web, jobs: artifact.hashes?.jobs, sourceWorker: artifact.hashes?.sourceWorker, sourceContainer: artifact.hashes?.sourceContainer },
     sourcePin: pin ? { version: pin.version, image: pin.image, workerHash: pin.workerHash, containerHash: pin.containerHash, enabled: pin.enabled } : null,
+    ...(pilot && { pilot }),
     blockers: [...new Set(blockers)] };
   requireState(Object.values(plan.artifactHashes).every(value => typeof value === 'string' && /^[a-f0-9]{64}$/.test(value)), 'invalid_artifact_hashes');
   return { ...plan, digest: digest(plan) };
@@ -86,6 +117,7 @@ export async function runRelease(plan, api, save, prior = null) {
   if (phases.indexOf(journal.phase) >= phases.indexOf('uploaded')) requireState(uuid(journal.versions?.jobs) && uuid(journal.versions?.web), 'invalid_uploaded_versions');
   if (journal.phase === 'complete') {
     const status = await api.status(); checkControl(status, expectedControl(plan, true), plan.expected.paused, journal.revision);
+    checkPilot(status, plan, !plan.expected.paused);
     requireState(await api.verify(plan, journal.versions) === true, 'release_readback_failed');
     return journal;
   }
@@ -95,6 +127,11 @@ export async function runRelease(plan, api, save, prior = null) {
     if (journal.phase === 'prepared') {
       await before('pause');
       await api.preflight(plan);
+      if (plan.pilot) {
+        const status = await api.status();
+        checkPilot(status, plan);
+        checkPilotReady(status, plan);
+      }
       const status = await api.quiesce(plan.expected, journal.intents.pause); checkControl(status, expectedControl(plan), true, journal.intents.pause); journal.revision = status.revision;
       requireState(status.work.queued === 0, 'queued_work_must_drain'); await after('paused');
     }
@@ -106,6 +143,8 @@ export async function runRelease(plan, api, save, prior = null) {
       await before('upload');
       const status = await api.status(); checkControl(status, expectedControl(plan), true, journal.revision);
       requireState(status.work.queued === 0 && status.work.running === 0, 'release_drain_pending');
+      checkPilot(status, plan);
+      checkPilotReady(status, plan);
       const versions = await api.upload(plan);
       requireState(uuid(versions?.jobs) && uuid(versions?.web), 'invalid_uploaded_versions');
       journal.versions = { jobs: versions.jobs, web: versions.web }; await after('uploaded');
@@ -119,7 +158,11 @@ export async function runRelease(plan, api, save, prior = null) {
       checkControl(status, next, true, journal.intents.transfer); journal.revision = status.revision; requireState(status.work.queued === 0 && status.work.running === 0, 'release_drain_pending'); await after('transferred');
     }
     if (journal.phase === 'transferred') {
-      await before('promote'); checkControl(await api.status(), expectedControl(plan, true), true, journal.revision);
+      await before('promote');
+      const status = await api.status();
+      checkControl(status, expectedControl(plan, true), true, journal.revision);
+      checkPilot(status, plan);
+      checkPilotReady(status, plan);
       requireState(uuid(journal.versions?.jobs) && uuid(journal.versions?.web), 'invalid_uploaded_versions');
       await api.promote(journal.versions, plan); await after('promoted');
     }
@@ -132,10 +175,17 @@ export async function runRelease(plan, api, save, prior = null) {
       if (plan.expected.paused) checkControl(status, expectedControl(plan, true), true, journal.revision);
       else {
         const alreadyResumed = status.control?.paused === false && status.revision === journal.intents.resume;
-        if (!alreadyResumed) { checkControl(status, expectedControl(plan, true), true, journal.revision); status = await api.resume(expectedControl(plan, true), journal.revision, journal.intents.resume); }
+        if (!alreadyResumed) {
+          checkControl(status, expectedControl(plan, true), true, journal.revision);
+          checkPilot(status, plan);
+          checkPilotReady(status, plan);
+          status = await api.resume(expectedControl(plan, true), journal.revision, journal.intents.resume);
+        }
         checkControl(status, expectedControl(plan, true), false, journal.intents.resume); journal.revision = status.revision;
       }
-      checkControl(status, expectedControl(plan, true), plan.expected.paused, journal.revision); await after('complete');
+      checkControl(status, expectedControl(plan, true), plan.expected.paused, journal.revision);
+      checkPilot(status, plan, !plan.expected.paused);
+      await after('complete');
     }
     return journal;
   } catch (error) {

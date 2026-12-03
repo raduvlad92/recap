@@ -36,14 +36,16 @@ try {
       if (![plan.priorVersions[kind], latest?.versions?.[kind]].includes(current.version)) throw new ReleaseError('release_worker_drift');
     }
   };
-  const mutateControl = (expected, release, resume, revision, nonce) => platform.rpc('advance_hosting_release_checked', { p_expected_epoch: expected.epoch, p_expected_release: expected.release, p_expected_revision: revision, p_release: release, p_resume: resume, p_next_revision: nonce });
   const api = {
     assertCheckedRelease: async target => { await github.assertCheckedRelease(target); checkedArtifact(root); await platform.assertSource(plan, artifact); await assertNoWorkerDrift(); },
     preflight: () => platform.preflight(plan, artifact),
-    status: () => platform.status(),
+    status: () => platform.releaseStatus(),
     quiesce: (expected, nonce) => platform.rpc('quiesce_hosting_release_checked', { p_expected_epoch: expected.epoch, p_expected_release: expected.release, p_expected_revision: expected.revision, p_next_revision: nonce }),
     upload: async () => { const versions = {}; for (const kind of ['jobs', 'web']) versions[kind] = await platform.uploadVersion(kind, artifact, plan.policy, 'active', plan.bindings[kind], plan.digest); return versions; },
-    transfer: (expected, target, revision, nonce) => mutateControl(expected, target, false, revision, nonce),
+    transfer: (expected, target, revision, nonce) => platform.rpc('advance_hosting_release_checked', {
+      p_expected_epoch: expected.epoch, p_expected_release: expected.release, p_expected_revision: revision,
+      p_release: target, p_resume: false, p_next_revision: nonce,
+    }),
     promote: async versions => {
       await verifyMigrations();
       for (const kind of ['jobs', 'web']) {
@@ -53,10 +55,14 @@ try {
       }
     },
     verify: (_plan, versions) => platform.verify(plan, artifact, versions),
-    resume: (expected, revision, nonce) => mutateControl(expected, plan.target, true, revision, nonce),
+    resume: (expected, revision, nonce) => platform.rpc('resume_hosting_release_with_pilot_checked', {
+      p_epoch: expected.epoch, p_release: plan.target, p_expected_revision: revision,
+      p_resume_revision: nonce, p_pilot: plan.pilot,
+    }),
   };
   const result = await runRelease(plan, api, save, prior);
-  console.log(JSON.stringify({ event: 'cloudflare_release_complete', release: plan.target, checkRunId: remote.id, phase: result.phase, processingPaused: plan.expected.paused }));
+  console.log(JSON.stringify({ event: 'cloudflare_release_complete', release: plan.target, checkRunId: remote.id,
+    phase: result.phase, processingPaused: plan.expected.paused, recurringPilotCarried: !plan.expected.paused && plan.pilot?.state === 'recurring' }));
 } catch (error) {
   console.error(JSON.stringify({ error: error instanceof ReleaseError ? error.code : 'release_operation_uncertain' })); process.exitCode = 1;
 }

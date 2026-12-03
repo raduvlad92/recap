@@ -31,6 +31,14 @@ The trusted deploy job writes each checkpoint with its GitHub Actions token. The
 
 Operation-specific revision UUIDs are saved before pause/advance/resume. Checked database RPCs compare owner, epoch, release and revision under the admission row lock. A retry can adopt only its own already-applied revision. Any intervening operator update, including another pause while already paused, invalidates the release. Lost replies therefore do not allow a deployment to override a later operator pause. Failures leave admission paused; no transaction waits for an external API.
 
+### Recurring YouTube scope restoration
+
+The ordinary release records the attached scope and gate digest in the checkpoint before pausing. The receipt contains the prior epoch and release, and omits the private reader and envelope IDs. The digest covers those IDs, the approved channels and source bindings, the existing proof day, the reader and monthly limits, and the owner briefing gate. Normal spend counters can change while work drains.
+
+After both promoted Workers pass readback, the checked resume verifies the old scope and target control revision under lock. It requires a drained hosting ledger and provider queue, enabled collection settings, the same held $2.50 envelope, and headroom under the $18 operating stop and $20 hard cap. It calls the existing checked pilot restoration, verifies the returned envelope ID, and resumes in the same transaction. An intentionally paused predecessor stays paused. Absent and one-day scopes remain unchanged.
+
+A lost reply can complete only after readback matches the saved resume revision and the full attached-scope digest on the target epoch. Scope or gate drift stops the release with a checkpoint error. Use the existing checked recovery procedure after reconciling the exact serving state. [Original checked operator receipts](https://github.com/raduvlad92/recap/blob/d9eacd11339e7de211614447556d17eae0c34939/docs/tech/YOUTUBE-PILOT-OPERATIONS-2026-12-02.md)
+
 ### Unleased HTTP requests
 
 An interrupted browser request can leave a payload-free HTTP frame queued between admission and lease acquisition. A queued HTTP claim expires after 60 seconds. A late claim or the next hourly collection claim records aged rows as `uncertain` and preserves their original identity. Ordinary release planning excludes these unleased HTTP frames from the queue that must drain. Checked quiesce holds the admission lock and retires any remaining unleased HTTP frames before pausing. Existing leased requests and queued business jobs retain their drain checks. The existing status RPC still reports all rows for audit and initial handover. The migration adds definitions and leaves existing rows intact when applied.

@@ -1,5 +1,9 @@
 # Tracked implementation and validation plan
 
+## Unattended release restoration · 3 December
+
+Verify the combined storage and recurring-scope release on the exact head after the December 4 cutoff. Review and journal both migrations in order after a fresh decoded backup. Start the new 72-hour observation window only after the release serves and the checkpoint proves the recurring scope carried automatically. [Release protocol](docs/tech/CLOUDFLARE-RELEASE-CONTROLLER.md#recurring-youtube-scope-restoration)
+
 ## Automatic YouTube drafts · 3 December
 
 Read back the 19:00 UTC import and its analysis admission. The first catch-up used $0.91 of today's $1.00 pilot ceiling, so new inference waits until UTC rollover while ordinary collection proceeds. Verify the candidate that prioritizes takeaways and batches keyword checking through exact-head CI and a replay of the seven saved videos. TC is handling the in-app check for the evening import, analysis and morning recap. [Pilot operating gates](docs/tech/VIDEO-DRAFT-GROUNDING-2026-12-02.md#checked-pilot-enablement-3-december-2026)

@@ -64,12 +64,23 @@ export class ReleasePlatform {
     const data = await response.json(); requireState(response.ok && data.success !== false, 'cloudflare_release_request_failed'); return data.result;
   }
   async rpc(name, args = {}) {
-    requireState(this.databaseKey && ['read_hosting_release_status', 'read_hosting_release_drain_status', 'quiesce_hosting_release_checked', 'advance_hosting_release_checked', 'commit_hosting_handover_checked'].includes(name), 'release_database_unconfigured');
+    requireState(this.databaseKey && ['read_hosting_release_status', 'read_hosting_release_drain_status', 'read_hosting_release_pilot_status', 'quiesce_hosting_release_checked', 'advance_hosting_release_checked', 'resume_hosting_release_with_pilot_checked', 'commit_hosting_handover_checked'].includes(name), 'release_database_unconfigured');
     const response = await this.fetcher('https://zlfdqzabsfndifxiqguo.supabase.co/rest/v1/rpc/' + name, { method: 'POST', headers: { apikey: this.databaseKey, authorization: 'Bearer ' + this.databaseKey, 'content-type': 'application/json' }, body: JSON.stringify(args), redirect: 'error', signal: AbortSignal.timeout(15000) });
-    if (!response.ok) { await response.body?.cancel(); throw new ReleaseError('release_database_request_failed'); }
+    if (!response.ok) {
+      if (name === 'resume_hosting_release_with_pilot_checked') {
+        const error = await response.json().catch(() => null);
+        if (error?.code === 'PT409' && /^release_pilot_(control_changed|scope_changed|gates_changed|provider_work_pending|envelope_changed)$/u.test(error.message)) throw new ReleaseError(error.message);
+      } else await response.body?.cancel();
+      throw new ReleaseError('release_database_request_failed');
+    }
     return response.json();
   }
   status() { return this.rpc('read_hosting_release_status'); }
+  async releaseStatus(drain = false) {
+    const status = await this.rpc('read_hosting_release_pilot_status', { p_drain: drain });
+    requireState(status?.pilot, 'invalid_release_pilot_receipt');
+    return status;
+  }
   async servingVersion(kind) {
     requireState(['web', 'jobs', 'source'].includes(kind), 'invalid_worker_kind');
     const deployments = await this.cf('/workers/scripts/therecap-' + kind + '/deployments');
@@ -94,7 +105,7 @@ export class ReleasePlatform {
     return { verified: canUseVerifiedSource(artifact, proof, live), pin: { version: live.version, image: live.image, workerHash: proof.workerHash, containerHash: proof.containerHash, enabled: live.enabled }, domain: domains.find(item => item.hostname === 'recap.filternode.dev' && item.service === 'therecap-web')?.hostname };
   }
   async snapshot(artifact, { ordinaryRelease = false } = {}) {
-    const statusRead = ordinaryRelease ? this.rpc('read_hosting_release_drain_status') : this.status();
+    const statusRead = ordinaryRelease ? this.releaseStatus(true) : this.status();
     const [web, jobs, source, status] = await Promise.all([this.current('web'), this.current('jobs'), this.source(artifact), statusRead]);
     return { ...status, workers: { web, jobs }, sourceVerified: source.verified, sourcePin: source.pin, domain: source.domain };
   }
