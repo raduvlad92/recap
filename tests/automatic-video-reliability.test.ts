@@ -195,7 +195,7 @@ describe('automatic video analysis without paid calls', () => {
   const alwaysTruncated = vi.fn(async (input: KeywordLearningInput) => input.request.role === 'checker'
    ? fromFailure(replay.outputCapacity as SavedFailure) : modelResponse(input, primary, [primary]));
   await expect(generateAutomaticContent(source, alwaysTruncated)).rejects.toThrow('analysis_output_capacity');
-  expect(alwaysTruncated).toHaveBeenCalledTimes(3);
+  expect(alwaysTruncated.mock.calls.map(([input]) => input.request.role)).toEqual(['extractor', 'extractor', 'checker', 'checker']);
  });
  it('reads the retained over-limit length through the final source window and preserves original evidence offsets', async () => {
   const filler = 'A description of the lab and its ordinary work. ';
