@@ -8,7 +8,8 @@ export const RECAP_QUALITY_CONTRACT = 'automatic-recap-atomic-v2';
 export const RECAP_GENERATED_POINT_CHARACTERS = 240;
 export interface RecapPoint { text:string; evidenceQuote:string }
 export interface RecapCorrectionAdmission { sourceHash:string; contractVersion:typeof RECAP_QUALITY_CONTRACT; remainingUsd:number; remainingCalls:number; completedStages?:string[] }
-export interface RecapQualityOptions { legacyVideoSession?:boolean; baseAdmission?:()=>Promise<RecapCorrectionAdmission|null>; correctionAdmission?:()=>Promise<RecapCorrectionAdmission|null> }
+export interface VideoRecapBudget { maximumUsd:number; maximumCalls:number }
+export interface RecapQualityOptions { legacyVideoSession?:boolean; baseAdmission?:()=>Promise<RecapCorrectionAdmission|null>; correctionAdmission?:()=>Promise<RecapCorrectionAdmission|null>; videoBudget?:()=>Promise<VideoRecapBudget|null> }
 export interface RecapVerdict { index:number; supported:boolean; reason:string; status:'entailed'|'contradicted'|'insufficient' }
 const fail=():never=>{throw new AnalysisError('automatic_recap_invalid_check');};
 const object=(v:unknown):v is Record<string,unknown>=>!!v&&typeof v==='object'&&!Array.isArray(v);

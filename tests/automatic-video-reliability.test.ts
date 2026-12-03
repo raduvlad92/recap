@@ -2,12 +2,13 @@ import { readFileSync } from 'node:fs';
 import { beforeEach, afterEach, describe, expect, it, vi } from 'vitest';
 import type { SourceUpdate } from '../src/lib/types';
 import { contentHash } from '../src/lib/content-processing';
-import { assertAutomaticRecapVerifierCapacity, createAutomaticContentWorker, createAutomaticLearningCaller, generateAutomaticContent, type AutomaticContentClaim } from '../netlify/functions/_shared/automatic-content';
+import { assertAutomaticRecapVerifierCapacity, automaticVideoRecapAdmission, createAutomaticContentWorker, createAutomaticLearningCaller, generateAutomaticContent, type AutomaticContentClaim } from '../netlify/functions/_shared/automatic-content';
 import { analysisLimits, conservativeCallUsd, type GenerationResult } from '../netlify/functions/_shared/content-analysis-model';
 import { analysisRuntimeEnv } from '../netlify/functions/_shared/content-analysis-runtime';
 import type { KeywordLearningInput } from '../netlify/functions/_shared/keyword-learning';
 import * as learning from '../netlify/functions/_shared/keyword-learning';
 import type { RecapPoint } from '../netlify/functions/_shared/recap-quality';
+import { groundVideoRecapPoint } from '../netlify/functions/_shared/video-recap-grounding';
 import replay from './fixtures/automatic-video-rerun.json';
 
 const env = (name: string) => ({ APP_URL: 'https://example.com', CONTENT_ANALYSIS_WORKER_SECRET: 'f'.repeat(40) })[name];
@@ -197,15 +198,28 @@ describe('automatic video analysis without paid calls', () => {
   await expect(generateAutomaticContent(source, alwaysTruncated)).rejects.toThrow('analysis_output_capacity');
   expect(alwaysTruncated.mock.calls.map(([input]) => input.request.role)).toEqual(['extractor', 'extractor', 'checker', 'checker']);
  });
- it('reads the retained over-limit length through the final source window and preserves original evidence offsets', async () => {
+ it('skips the retained oversized transcript before any draft call', async () => {
   const filler = 'A description of the lab and its ordinary work. ';
   const content = primary + ' ' + filler.repeat(replay.longRecap.chars).slice(0, replay.longRecap.chars - primary.length - tail.length - 2) + ' ' + tail;
-  const source = claim(content), drafts: Array<{start:number;text:string}> = [], vetoes: typeof drafts = [];
+  const source = claim(content), run = vi.fn();
   expect(content).toHaveLength(replay.longRecap.chars);
   expect(() => assertAutomaticRecapVerifierCapacity(source)).toThrow('analysis_input_limit');
+  expect(automaticVideoRecapAdmission(source).admitted).toBe(false);
+  await expect(generateAutomaticContent(source, run)).rejects.toThrow('automatic_video_recap_budget_insufficient');
+  expect(run).not.toHaveBeenCalled();
+ });
+ it('reserves the full context veto before drafting one claim from a multi-window transcript', async () => {
+  const content = primary + ' ' + 'ordinary material '.repeat(1580) + tail;
+  const source = claim(content), drafts: Array<{start:number;text:string}> = [], vetoes: typeof drafts = [];
+  const admission = automaticVideoRecapAdmission(source);
+  expect(admission.admitted).toBe(true);
+  expect(admission.requiredUsd).toBeLessThanOrEqual(.30);
+  expect(admission.verificationUsd).toBeGreaterThan(.20);
+  const calls: string[] = [];
   const result = await generateAutomaticContent(source, async input => {
    wire(input);
    const prompt = JSON.parse(input.request.prompt);
+   calls.push(prompt.task);
    if (prompt.task === 'recap_select_spans') drafts.push({ start: prompt.start, text: prompt.content });
    if (prompt.task === 'recap_veto') {
     vetoes.push(prompt.sourceContext);
@@ -224,6 +238,8 @@ describe('automatic video analysis without paid calls', () => {
    }
    expect(covered).toBe(content.length);
   }
+  expect(calls.filter(task=>task==='recap_write_takeaways')).toHaveLength(1);
+  expect(calls.filter(task=>task==='recap_check')).toHaveLength(1);
   expect(result.proposal?.highlights).toEqual([makePoint(tail)]);
  });
  it('recovers uniquely matching verifier offsets without modifying stored evidence', async () => {
@@ -245,13 +261,55 @@ describe('automatic video analysis without paid calls', () => {
   expect(result.proposal?.highlights).toEqual([makePoint(primary)]);
   expect(receipts.map(({saved})=>JSON.stringify(saved))).toEqual(receipts.map(({bytes})=>bytes));
  });
- it('caps checked findings across multiple windows at six',async()=>{
-  const quotes=Array.from({length:10},(_,i)=>'The independent trial found the setup performed as intended in stage '+(i+1)+'.');
-  const content=quotes.join(' Ordinary material. '.repeat(600));
-  const source=claim(content);
-  const result=await generateAutomaticContent(source,async input=>modelResponse(input,content,quotes));
-  expect(result.proposal?.highlights).toHaveLength(6);
-  expect(result.proposal?.highlights?.every(point=>content.includes(point.evidenceQuote))).toBe(true);
+ it('skips before generation when the existing session cannot afford verification', async()=>{
+  const run=vi.fn();
+  await expect(generateAutomaticContent(claim(),run,undefined,{videoBudget:async()=>({maximumUsd:.12,maximumCalls:100})}))
+   .rejects.toThrow('automatic_video_recap_budget_insufficient');
+  expect(run).not.toHaveBeenCalled();
+ });
+ it('does not use the verification reserve on an unexpectedly expensive first draft call', async()=>{
+  const source=claim();
+  const run=vi.fn(async input=>({...modelResponse(input,source.record.content!),actualUsd:.10,observedUsd:.10}));
+  await expect(generateAutomaticContent(source,run,undefined,{videoBudget:async()=>({maximumUsd:.20,maximumCalls:100})}))
+   .rejects.toThrow('automatic_video_recap_budget_insufficient');
+  expect(run).toHaveBeenCalledOnce();
+ });
+ it.each([
+  ['ACME expects to double next year.', 'We expect to double next year.'],
+  ['Demand rose for NOVA server CPUs.', 'Demand rose for nova server CPUs.'],
+  ['The findings came from Vera Park.', 'The findings came from the research lead.'],
+ ])('withholds names that the cited text does not establish: %s', (text,evidenceQuote)=>{
+  expect(groundVideoRecapPoint({text,evidenceQuote})).toBeNull();
+ });
+ it.each([
+  ['The petition has 9,300 current employees among its 185,000 signatories.',
+   'The petition has 185,000 signatures, 9,300 of which include current employees.'],
+  ['The rebate is 50 dollars.', 'The rebate is up to 50 dollars.'],
+ ])('restores a dropped numeric qualification before the verifier: %s',async(text,quote)=>{
+  const run=vi.fn(async input=>{
+   const prompt=JSON.parse(input.request.prompt);
+   if(prompt.task==='recap_write_takeaways')return settled({readComplete:true,highlights:[{spanIndex:0,text}]});
+   if(prompt.task==='recap_check')expect(prompt.findings[0].text).toBe(quote);
+   return modelResponse(input,quote,[quote]);
+  });
+  expect((await generateAutomaticContent(claim(quote),run)).proposal?.highlights).toEqual([makePoint(quote)]);
+  expect(run).toHaveBeenCalledTimes(3);
+ });
+ it('asks the independent checker to veto a GPU judgment generalized to its maker',async()=>{
+  const quote='In our GPU tests, Acme was not premium in the midrange class.';
+  const content=`Acme makes GPUs and CPUs. ${quote} Its CPUs scored highly.`;
+  const run=vi.fn(async input=>{
+   const prompt=JSON.parse(input.request.prompt);
+   if(prompt.task==='recap_write_takeaways')return settled({readComplete:true,highlights:[{spanIndex:0,text:'Acme is not premium.'}]});
+   if(prompt.task==='recap_check'){
+    expect(prompt.instruction).toContain('extends it to a company or wider subject');
+    expect(prompt.sourceContext.text).toBe(content);
+    return settled(verdicts(input,content,false));
+   }
+   return modelResponse(input,content,[quote]);
+  });
+  await expect(generateAutomaticContent(claim(content),run)).rejects.toThrow('automatic_recap_empty_requires_review');
+  expect(run).toHaveBeenCalledTimes(3);
  });
  it('keeps an unresolved charge in its original reservation and sends no retry or subsequent job', async () => {
   const source = claim(), saved = replay.chargeHold;
