@@ -61,6 +61,12 @@ The check used one 240-second owner sign-in ticket under the Mac’s heavy-slot 
 
 ![Owner recap at a 390 px viewport](evidence/owner-recap-awaiting-review-390-2026-12-03.png)
 
+### Coverage labels after PR #83 deployed
+
+At 09:42 UTC on 3 December, a signed-in owner check on `55bb958` returned HTTP 200 for the same **December 3, 2026 · Awaiting review** snapshot. Both the 1440 px and 390 px views displayed **Coverage · 0 of 21 sources fully checked · Partial · Not collected yet on X or Instagram (18)**. Expanded details showed **Not collected yet** for 10 X and eight Instagram sources, **Collection isn’t enabled for this source** for 18 YouTube sources, and **Partial** for three YouTube sources. The details exposed no internal status codes. [Checked deployment](https://github.com/raduvlad92/recap/actions/runs/47076594612)
+
+With coverage expanded, the page, recap panel, toolbar and coverage box all fit both widths without horizontal overflow. The read-only check used a single-use 240-second owner ticket, confirmed the isolated QA session was revoked, and observed zero app write requests.
+
 Use the native five-minute frame key and processing timestamps, the enrolled reader’s exact logical date and cutoff, and the shared job/snapshot ID when recording each result. A quiet day needs at least one followed source, complete checks, and zero updates. Awaiting-review and failed snapshots remain visible with their source coverage and no publication timestamp. A ready or partial published recap needs source-bound evidence and original links for each of its one to five topics. Record missing or late dates explicitly.
 
 Flow 9’s 72-hour observation begins when lane TA’s flows 3 and 4 are live. An awaiting-review or failed snapshot proves transport only if the scheduled frame and snapshot match and meet the deadline. The prior [#60 plan](https://github.com/raduvlad92/recap/pull/60) contains the separate paid-scope assumptions. This pilot does not require that paid scope for delivery.
