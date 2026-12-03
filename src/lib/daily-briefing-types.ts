@@ -1,3 +1,5 @@
+import type { PipelineHealth } from './pipeline-health';
+
 /** A persisted reader-private briefing. Wording is copied from approved source
  * findings; grouping does not confer approval on new generated claims. */
 export type DailyBriefingStatus = 'ready' | 'partial' | 'quiet' | 'awaiting_review' | 'failed' | 'deleted';
@@ -79,4 +81,5 @@ export interface DailyBriefingPage {
   nextDueAt: string | null;
   enabled: boolean;
   paidProcessingPaused?: boolean;
+  pipeline?: PipelineHealth;
 }
