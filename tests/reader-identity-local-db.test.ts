@@ -50,7 +50,9 @@ describe.skipIf(!available)('reader identity on disposable socket-only PostgreSQ
      result:=result||jsonb_build_object(t.relname,rows);
     end loop;return result;
    end$$;`);
-  before = snapshot(); sql(readFileSync(new URL(migration,dir),'utf8'));
+  // The queue-label migration adds a projection. This fixture has no reviews to backfill.
+  before = sql(`select public.synthetic_snapshot() || '{"admin_analysis_review_source_labels":[]}'::jsonb;`);
+  sql(readFileSync(new URL(migration,dir),'utf8'));
   for (const file of readdirSync(dir).filter(f=>f.endsWith('.sql')&&f>migration).sort()) sql(readFileSync(new URL(file,dir),'utf8'));
   initialConfig=sql("select mode||':'||lifecycle_ready||':'||(select count(*)from recap_internal.reader_identity_issuers)||':'||(select count(*)from recap_internal.reader_identity_aliases) from recap_internal.reader_identity_settings;");
   originalGuard=sql("select pg_get_functiondef('recap_internal.reader_identity_allowed(text,text,text)'::regprocedure);");

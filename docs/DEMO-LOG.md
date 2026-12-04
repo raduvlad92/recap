@@ -1,5 +1,9 @@
 # Demo and evidence log
 
+## 4 December 2026 · Admin review queue timeout recovery
+
+The database recorded two statement timeouts on the grouped review route. A rolled-back comparison over the live queue matched the full-queue and date-filtered JSON. The targeted PostgreSQL 17 and handler suites passed 129 tests. The applied migration journal retained one statement with SHA-256 `7f8069f146f39e5e104aac64cb851d182d0cd4dfe9ba0a751863ea3bea115020`. All 4,413 saved review snapshots had projected labels, and ordinary reader and anonymous roles could not read them. Authenticated API verification loaded the full queue in 2.88 seconds and all 129 backfill drafts across the three date-filtered pages. The isolated verification session was revoked. No model or collection run was started. [Delivery record](https://github.com/raduvlad92/recap/pull/96)
+
 ## 3 December 2026 · First scheduled automatic drafts
 
 Both Workers served `1a16b54` at 100%, with checkpoint `144261683291` complete. The checked scope reattached at epoch 21, and the 13:00 UTC collection frame finished without errors. The ordinary catch-up delivered two checked takeaways and 45 exact keyword drafts to private review. It settled $0.91, leaving less headroom than the next reservation requires in today's pilot limit. All storage gates passed. [Release and replay evidence](tech/VIDEO-DRAFT-GROUNDING-2026-12-02.md#takeaway-priority-and-checker-cost-3-december-2026)
