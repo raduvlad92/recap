@@ -1,5 +1,9 @@
 # Demo and evidence log
 
+## 4 December 2026 · Recap deduplication rehearsal
+
+Disposable PostgreSQL and a worker with a fake model caller cover failure-only visibility, exact-revision suppression, approved and rejected outcomes, reuse with zero model calls, and a draft arriving during a retry. The tests retain the saved receipts and unresolved charge state. No production migration, deployment or provider call was made.
+
 ## 4 December 2026 · Backfill keyword approval
 
 The owner authorized automatic approval of confident keywords. Across the 14-video backfill, 193 accepted literal keywords were published and read back at their original caption revisions. One uncertain keyword remains pending. Earlier drafts carried categorical verdicts. The backfill approval required no model or collection calls.

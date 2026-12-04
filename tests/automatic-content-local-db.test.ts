@@ -35,6 +35,12 @@ describe.skipIf(!available)('automatic new-content drafts, disposable PostgreSQL
  const finish=(t:any,result:unknown=null,error:string|null=null)=>json(`select public.finish_automatic_content_task(${q(t.task.id)},${q(t.leaseToken)},${result===null?'null':j(result)},${error===null?'null':q(error)});`);
  const keyword=(keys:string[],proposals:unknown[]=[{label:'AeroBox Plus',kind:'product',reason:'Check relevance and naming'}])=>({kind:'keywords',callKeys:keys,proposals});
  const recap=(keys:string[])=>({kind:'recap',callKeys:keys,proposal:{highlights:[{text:'AeroBox Plus has a quiet focus setting.',evidenceQuote:'AeroBox Plus uses a quiet focus setting.'}]}});
+ const saveReview=(key:string,proposal:unknown,snapshot=record,sessionId?:string)=>json(`
+   insert into public.admin_analysis_reviews(user_id,update_id,source_id,content_hash,kind,dedupe_key,source_snapshot,proposal,reason,provenance)
+   values(${q(owner)},'automatic-video','automatic-source',${q(hash)},'recap',${q(key)},${j(snapshot)},${j(proposal)},'Fixture review',
+     jsonb_build_object('sourceRevision',public.content_analysis_source_revision(${j(snapshot)}),'sessionId',${sessionId?q(sessionId):'null::text'}))
+   returning to_jsonb(admin_analysis_reviews);`);
+ const pendingReviews=()=>json("select coalesce(jsonb_agg(id order by created_at),'[]') from public.admin_analysis_review_queue where status='pending';");
  beforeAll(()=>{
   root=mkdtempSync('/tmp/rcac-');mkdirSync(join(root,'socket'));
   execFileSync('initdb',['-D',join(root,'data'),'-A','trust','-U','postgres','--no-locale','-E','UTF8'],{stdio:'ignore'});
@@ -93,6 +99,59 @@ describe.skipIf(!available)('automatic new-content drafts, disposable PostgreSQL
    ) insert into recap_internal.automatic_video_pilot_calls(call_id,catch_up)
     select id,${catchUp} from billed;`);
  }
+ it('keeps failure-only and other revisions visible, and suppresses only the superseded empty failure',()=>{
+  const failure=saveReview('automatic:first:failure',{});
+  const otherRevision=saveReview('automatic:old:failure',{}, {...record,title:'Earlier title, identical caption'});
+  const otherEmpty=saveReview('manual:empty',{highlights:[]});
+  expect(pendingReviews()).toEqual([failure.id,otherRevision.id,otherEmpty.id]);
+  const draft=saveReview('video-backfill:recap',recap([]).proposal);
+  expect(pendingReviews()).toEqual([otherRevision.id,otherEmpty.id,draft.id]);
+  expect(json('select public.admin_grouped_analysis_reviews(0);').total).toBe(3);
+  json(`select public.admin_decide_analysis_review(${q(draft.id)},${q(draft.updated_at)},'admin:fixture','approve');`);
+  expect(pendingReviews()).toEqual([otherRevision.id,otherEmpty.id]);
+  expect(json(`select to_jsonb(r) from public.admin_analysis_reviews r where id=${q(failure.id)};`)).toEqual(failure);
+ });
+ it('keeps the failure in the queue when the only matching draft was rejected',()=>{
+  const failure=saveReview('automatic:first:failure',{});
+  const draft=saveReview('video-backfill:recap',recap([]).proposal);
+  json(`select public.admin_decide_analysis_review(${q(draft.id)},${q(draft.updated_at)},'admin:fixture','reject');`);
+  expect(pendingReviews()).toEqual([failure.id]);
+ });
+ it('reuses the successful owner draft at retry claim without a session or model reservation',()=>{
+  const draft=saveReview('video-backfill:recap',recap([]).proposal,record,'successful-session-fixture');
+  expect(task()).toEqual({claimed:false,reusedReviewId:draft.id});
+  expect(sql("select state||':'||review_count from public.automatic_content_tasks where task='recap';")).toBe('review:0');
+  expect(sql('select count(*) from public.keyword_learning_sessions;')).toBe('0');
+  expect(sql('select count(*) from public.reader_content_analysis_calls;')).toBe('0');
+  expect(json(`select to_jsonb(r) from public.admin_analysis_reviews r where id=${q(draft.id)};`)).toEqual(draft);
+ });
+ it('rechecks at finalization when a different session saved the draft after claim',()=>{
+  const attempt=task();
+  const draft=saveReview('video-backfill:recap',recap([]).proposal,record,'successful-session-fixture');
+  expect(finish(attempt,null,'automatic_recap_empty_requires_review')).toEqual({state:'review',reviewCount:0,reusedReviewId:draft.id});
+  expect(sql(`select state from public.keyword_learning_sessions where id=${q(attempt.task.session_id)};`)).toBe('closed');
+  expect(json('select jsonb_agg(to_jsonb(r)) from public.admin_analysis_reviews r;')).toEqual([draft]);
+ });
+ it('claims a fresh caption revision and preserves an unresolved charge if a recap arrives during the retry',()=>{
+  saveReview('video-backfill:older',recap([]).proposal,{...record,title:'Earlier title, identical caption'});
+  const attempt=task();
+  expect(attempt.claimed).toBe(true);
+  expect(reserve(attempt,'unresolved-retry').claimed).toBe(true);
+  saveReview('video-backfill:current',recap([]).proposal);
+  expect(finish(attempt,null,'automatic_recap_empty_requires_review')).toMatchObject({
+   state:'blocked',errorCode:'analysis_unknown_charge_hold',
+  });
+  expect(sql('select count(*) from public.reader_content_analysis_calls where actual_usd is null;')).toBe('1');
+ });
+ it('lets a scoped owner retry check the exact revision under the archive and task locks',()=>{
+  const attempt=task();
+  const match=`select to_jsonb(recap_internal.lock_reusable_recap_review(${q(owner)},'automatic-video',${q(hash)},${q(attempt.task.source_revision)}));`;
+  saveReview('video-backfill:older',recap([]).proposal,{...record,title:'Earlier title, identical caption'});
+  expect(json(match)).toBeNull();
+  const draft=saveReview('unrelated-key-prefix',recap([]).proposal);
+  expect(json(match)).toBe(draft.id);
+  expect(sql('select count(*) from public.reader_content_analysis_calls;')).toBe('0');
+ });
  it('admits only bound pilot videos while leaving other opt-ins on the legacy route',()=>{
   installPilot();
   sql(`update public.reader_workspaces set state=${j({...workspace,followedSourceIds:[...workspace.followedSourceIds,'other-source'],

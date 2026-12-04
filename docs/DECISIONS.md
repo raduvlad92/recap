@@ -1,5 +1,9 @@
 # Decisions and interview
 
+## 4 December 2026 · Duplicate recap reviews
+
+Keep the original failure and successful review as audit evidence. The pending queue hides the empty failure only when a pending or approved recap exists for the same reader, update, task kind, caption hash and saved source revision. Retry admission and finalization reuse the successful review ID under the task lock. Existing scoped owner SQL retries call `recap_internal.lock_reusable_recap_review` in their admission and finalization transactions and use its returned review ID when present.
+
 ## 4 December 2026 — review keywords below 50% confidence
 
 The owner wants uncertain keywords in the review queue. The YouTube pilot can publish a literal, source-checked keyword when the checker accepts it with confidence of at least 50%. A plausible keyword below 50% goes to private review. The checker estimates confidence. Its scores are not calibrated probabilities. Existing checker verdicts carry their original accepted or uncertain status without a numeric score. Takeaways still require review.

@@ -299,6 +299,18 @@ describe('automatic content review bridge, isolated model fixtures only',()=>{
   await store.claim();await store.finish(claim(),null,'analysis_budget_exhausted');
   expect(rpc.mock.calls).toEqual([['claim_automatic_content_task',{p_lease_seconds:900}],['finish_automatic_content_task',{p_task_id:'automatic-fixture',p_lease_token:'lease-fixture',p_result:null,p_error_code:'analysis_budget_exhausted'}]]);
  });
+ it('skips inference for a reused review and keeps draining the queue',async()=>{
+  const rpc=vi.fn().mockResolvedValueOnce({data:{synchronized:1},error:null})
+   .mockResolvedValueOnce({data:{claimed:false,reusedReviewId:'existing-review'},error:null})
+   .mockResolvedValueOnce({data:{claimed:false},error:null});
+  const call=vi.fn();
+  const result=await createAutomaticContentWorker({env:configuredEnv,store:createAutomaticContentStore({rpc} as never),call,now:()=>0})();
+  expect(result).toMatchObject({synchronized:1,queuedForReview:0,blocked:0});
+  expect(call).not.toHaveBeenCalled();
+  expect(rpc.mock.calls.map(([name])=>name)).toEqual([
+   'sync_automatic_content_tasks','claim_automatic_content_task','claim_automatic_content_task',
+  ]);
+ });
  it('routes native pilot work to release-bound sync and claim calls',async()=>{
   const release='a'.repeat(40);
   const rpc=vi.fn().mockResolvedValue({data:{claimed:false,synchronized:0},error:null});

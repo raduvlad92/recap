@@ -1,5 +1,9 @@
 # Tracked implementation and validation plan
 
+## Recap review deduplication · 4 December
+
+Review the migration and verify CI on the PR head. Include the candidate in the next release train after the owner's release thread is idle. After that release, check the exact video in the signed-in queue and confirm its original failure receipt is still present.
+
 ## Unattended release restoration · 3 December
 
 Verify the combined storage and recurring-scope release on the exact head after the December 4 cutoff. Review and journal both migrations in order after a fresh decoded backup. Start the new 72-hour observation window only after the release serves and the checkpoint proves the recurring scope carried automatically. [Release protocol](docs/tech/CLOUDFLARE-RELEASE-CONTROLLER.md#recurring-youtube-scope-restoration)

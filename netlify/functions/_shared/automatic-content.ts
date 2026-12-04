@@ -29,18 +29,19 @@ export interface AutomaticContentResult {
  proposals?:Array<{label:string;kind:string;reason:string;confidencePercent?:number}>;
  proposal?:{highlights:RecapPoint[]};reason?:string;
 }
-export interface AutomaticContentStore {
+export interface AutomaticContentStore<Claim = AutomaticContentClaim> {
  sync():Promise<{synchronized:number}>;
- claim():Promise<AutomaticContentClaim|null>;
+ claim():Promise<Claim|null>;
  finish(claim:AutomaticContentClaim,result:AutomaticContentResult|null,errorCode?:string):Promise<unknown>;
 }
+type AutomaticContentQueueStore=AutomaticContentStore<AutomaticContentClaim|{reusedReviewId:string}>;
 type DB=ReturnType<typeof database>;
 const sha=(value:string)=>createHash('sha256').update(value).digest('hex');
 const fail=(code:string):never=>{throw new AnalysisError(code);};
 const object=(value:unknown):value is Record<string,unknown>=>!!value&&typeof value==='object'&&!Array.isArray(value);
 const errorCode=(error:unknown)=>error instanceof AnalysisError?error.code:'automatic_content_failed';
 
-export function createAutomaticContentStore(db:DB, pilotRelease?:string):AutomaticContentStore {
+export function createAutomaticContentStore(db:DB, pilotRelease?:string):AutomaticContentQueueStore {
  async function rpc<T>(name:string,args:Record<string,unknown>={}):Promise<T>{
   const value=await db.rpc(name,args);
   if(value.error)return fail(value.error.code==='PT402'?'analysis_budget_exhausted':value.error.code==='PT429'?'analysis_daily_budget_exhausted':value.error.code==='PT403'?'automatic_content_disabled':'automatic_content_storage_conflict');
@@ -49,6 +50,7 @@ export function createAutomaticContentStore(db:DB, pilotRelease?:string):Automat
  const pilot = pilotRelease ? {p_release:pilotRelease} : undefined;
  return {sync:()=>pilot?rpc('sync_automatic_video_pilot',pilot):rpc('sync_automatic_content_tasks'),async claim(){
    const value=await rpc<unknown>(pilot?'claim_automatic_video_pilot_task':'claim_automatic_content_task',{p_lease_seconds:900,...pilot});
+   if(object(value)&&value.claimed===false&&typeof value.reusedReviewId==='string')return {reusedReviewId:value.reusedReviewId};
    if(value===null||object(value)&&value.claimed===false)return null;
    if(!object(value)||value.claimed!==true||!object(value.task)||!object(value.record)||typeof value.leaseToken!=='string'
     ||!['id','user_id','update_id','content_hash','session_id'].every(key=>typeof (value.task as Record<string,unknown>)[key]==='string')
@@ -706,7 +708,7 @@ export async function generateAutomaticContent(claim:AutomaticContentClaim,call:
  return {kind:'keywords',callKeys,proposals};
 }
 
-interface WorkerDependencies {env:Env;store:AutomaticContentStore;call:(input:KeywordLearningInput)=>Promise<GenerationResult>;now:()=>number;storageAllowed:(env:Env)=>Promise<boolean>;recapAdmission:(claim:AutomaticContentClaim)=>Promise<RecapCorrectionAdmission|null>;correctionAdmission:(claim:AutomaticContentClaim)=>Promise<RecapCorrectionAdmission|null>}
+interface WorkerDependencies {env:Env;store:AutomaticContentQueueStore;call:(input:KeywordLearningInput)=>Promise<GenerationResult>;now:()=>number;storageAllowed:(env:Env)=>Promise<boolean>;recapAdmission:(claim:AutomaticContentClaim)=>Promise<RecapCorrectionAdmission|null>;correctionAdmission:(claim:AutomaticContentClaim)=>Promise<RecapCorrectionAdmission|null>}
 /** Database policies are the opt-in authority. The optional runtime variable
  * provides an emergency stop without requiring a second enabling switch. */
 export const automaticContentRuntimeAllowed=(env:Env=runtimeEnv):boolean=>env('AUTOMATIC_CONTENT_ENABLED')===undefined||env('AUTOMATIC_CONTENT_ENABLED')==='true';
@@ -742,6 +744,7 @@ export function createAutomaticContentWorker(overrides:Partial<WorkerDependencie
   const deadline=now()+10*60_000;
   for(let index=0;index<20&&now()<deadline-130_000;index++){
    const claim=await store.claim();if(!claim)break;
+   if('reusedReviewId' in claim)continue;
    try{
     let legacyVideoSession=false;
     let combinedVideoKeywords=!!pilotRelease,scoredVideoKeywords=!!pilotRelease;
