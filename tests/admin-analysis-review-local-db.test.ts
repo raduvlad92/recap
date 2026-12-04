@@ -38,8 +38,18 @@ describe.skipIf(!available)('compact review inbox, disposable PostgreSQL only',(
  afterAll(()=>{if(started)execFileSync('pg_ctl',['-D',join(root,'data'),'stop','-m','immediate'],{stdio:'ignore'});if(root)rmSync(root,{recursive:true,force:true});});
  it('lists legacy and new holds without exposing any private table to public roles',()=>{
   row();expect(json('select count(*)::integer from public.admin_analysis_review_queue;')).toBe(1);
-  for(const role of ['anon','authenticated'])for(const table of ['admin_analysis_reviews','admin_analysis_prompt_receipts','admin_analysis_review_queue'])expect(sql(`select has_table_privilege(${q(role)},${q('public.'+table)},'select');`)).toBe('f');
+  for(const role of ['anon','authenticated'])for(const table of ['admin_analysis_reviews','admin_analysis_prompt_receipts','admin_analysis_review_queue','admin_analysis_review_source_labels'])expect(sql(`select has_table_privilege(${q(role)},${q('public.'+table)},'select');`)).toBe('f');
   for(const role of ['anon','authenticated'])for(const fn of ['record_admin_analysis_prompt(uuid,uuid,text,text,jsonb)','admin_decide_analysis_review(uuid,timestamptz,text,text,jsonb)','sync_admin_analysis_reviews(text,integer)','admin_analysis_published_recap(text,text,text,text,jsonb)','project_approved_keyword_subset()'])expect(sql(`select has_function_privilege(${q(role)},${q('public.'+fn)},'execute');`)).toBe('f');
+ });
+ it('lists the original review labels and still reads current archive labels when a snapshot is absent', () => {
+  const saved = row();
+  const missing = service(`insert into public.admin_analysis_reviews(user_id,update_id,source_id,content_hash,kind,dedupe_key,proposal,reason)
+    values(${q(owner)},'review-video','review-source',${q(hash)},'recap','no-snapshot','{}','Review needs source') returning id;`);
+  service(`update public.reader_source_updates set record = record || ${j({title:'Updated title',url:'https://example.test/updated'})}
+    where id='review-video';`);
+  const labels = (id: string) => json(`select jsonb_build_array(source_title,source_url) from public.admin_analysis_review_queue where id=${q(id)};`);
+  expect(labels(saved.id)).toEqual([record.title,record.url]);
+  expect(labels(missing)).toEqual(['Updated title','https://example.test/updated']);
  });
  it('groups a whole video, scores only bound recent drafts and applies only explicitly staged eligible revisions', () => {
   const youtube = { ...record, url: 'https://www.youtube.com/watch?v=abcdefghijk' };
