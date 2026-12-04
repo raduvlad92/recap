@@ -87,10 +87,14 @@ export async function listContentReviews(db: Database, url: URL, page: number, a
   if (!['pending','approved','rejected'].includes(status)) return bad('Choose pending, approved or rejected reviews.');
   if (status === 'pending' && url.searchParams.get('group') === 'source') {
     const day = url.searchParams.get('from') || null;
+    const scope = url.searchParams.get('review_scope');
+    if (scope !== null && scope !== 'decision' && scope !== 'older') return bad('Choose a review queue filter.');
     if (day !== null && (!/^[1-9]\d{3}-\d{2}-\d{2}$/.test(day)
       || !Number.isFinite(Date.parse(day)) || new Date(day).toISOString().slice(0, 10) !== day))
       return bad('Choose a valid draft date in UTC.');
-    const grouped = unwrap(await db.rpc('admin_grouped_analysis_reviews', { p_page: page, p_day: day })) as Row;
+    const grouped = unwrap(scope === null
+      ? await db.rpc('admin_grouped_analysis_reviews', { p_page: page, p_day: day })
+      : await db.rpc('admin_grouped_analysis_reviews_scoped', { p_page: page, p_day: day, p_scope: scope })) as Row;
     if (!object(grouped) || !Array.isArray(grouped.reviews) || !Number.isSafeInteger(grouped.total)
       || !Number.isSafeInteger(grouped.groupTotal) || grouped.page !== page || grouped.pageSize !== 6)
       throw new CollectionError(502, 'invalid_review_page', 'The grouped reviews could not be confirmed.');
@@ -98,7 +102,7 @@ export async function listContentReviews(db: Database, url: URL, page: number, a
       const score = row.quality_score;
       return { ...summary(row, originOf(row.origin)), qualityScore: score === 0 || score === 50 || score === 100 ? score : null };
     });
-    await auditRead(db, adminId, 'analysis_reviews.listed', null, { status, page, group: 'source', day });
+    await auditRead(db, adminId, 'analysis_reviews.listed', null, { status, page, group: 'source', day, ...(scope ? { scope } : {}) });
     return { reviews, total: grouped.total as number, groupTotal: grouped.groupTotal as number, page, pageSize: 6 };
   }
   const result = await db.from('admin_analysis_review_queue').select(summaryColumns,{count:'exact'}).eq('status',status)

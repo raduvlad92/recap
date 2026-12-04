@@ -1,8 +1,8 @@
 # Current status
 
-## 4 December 2026 · Automatic takeaways publication candidate
+## 4 December 2026 · Automatic takeaway publication and review queue
 
-The recurring YouTube pilot can publish a takeaway after the independent exact-quote checker and transcript conflict check agree. The candidate writes the same reader archive and cited daily finding used by approved takeaways, even when a video has no accepted keyword. It preserves the rejected findings and confidence in private audit evidence. The checked release and subsequent replay of eligible pending drafts are separate steps.
+The checked release `90a5848` automatically restored the recurring YouTube pilot on epoch 28. The evidence-gated December replay published 30 keywords and 26 takeaways across 16 video cards. One uncertain keyword still needs a decision. The next candidate opens that decision queue by default and puts older unverified drafts behind an explicit filter.
 
 ## 4 December 2026 · Admin review queue restored
 

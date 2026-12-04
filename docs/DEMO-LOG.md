@@ -1,5 +1,9 @@
 # Demo and evidence log
 
+## 4 December 2026 · December replay and owner queue check
+
+The production replay on `90a5848` published 30 keywords and 26 takeaways in ten guarded transactions. Archive and confidence receipts matched all 46 approved drafts. The first transaction added zero review TOAST bytes and generated 226,441 bytes of WAL. A read-only check of the candidate queue query found one December decision and 1,449 older drafts. The desktop and phone browser fixtures exercised switching between those views.
+
 ## 4 December 2026 · Pilot publication distribution
 
 Read-only production evidence as of 11:32 UTC covers 16 pilot videos with saved checker activity since 1 December UTC, including the owner's backfill. Items were deduplicated by video, caption and source revision and exact finding or normalized keyword identity. Of 847 items with a stored review outcome or an explicit checker rejection, 193 (22.79%) were published, 57 (6.73%) were waiting for review and 597 (70.48%) were discarded. Applying the candidate policy to those receipts projects 249 (29.40%) published, one (0.12%) held and 597 (70.48%) discarded. The 56 newly eligible items comprise 26 takeaways and 30 keywords before replay verification. A further 493 checked candidates had no final item or explicit final rejection. Four empty task receipts held no finding. The measurement used no provider calls.

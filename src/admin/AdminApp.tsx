@@ -15,7 +15,7 @@ import type { AnalysisConnectionStatus, AnalysisModelSelection, AnalysisSettings
 import './admin.css';
 
 type Section = 'overview' | 'users' | 'user' | 'creators' | 'plans' | 'jobs' | 'costs' | 'audit' | 'keywords' | 'reviews' | 'analysis';
-interface Route { section: Section; page: number; q: string; id: string; status: string; provider: string; user: string; from: string; to: string; source: string }
+interface Route { section: Section; page: number; q: string; id: string; status: string; provider: string; user: string; from: string; to: string; source: string; showOlderReviews?: boolean }
 interface Payload {
   overview?: AdminOverview; development?: boolean; users?: AdminUser[]; creators?: CatalogueCreator[];
   plans?: ProviderPlan[]; jobs?: CollectionJobRecord[]; events?: AdminAudit[]; keywords?: KeywordReviewRecord[]; reviews?: ContentReviewSummary[]; review?: ContentReviewDetail; published?: boolean; decisions?: VideoReviewResult[]; groupTotal?: number; total?: number; page?: number; pageSize?: number;
@@ -39,7 +39,7 @@ const sections = [
 const emptyRoute: Route = { section: 'overview', page: 0, q: '', id: '', status: '', provider: '', user: '', from: '', to: '', source: '' };
 function readRoute(): Route {
   const p = new URLSearchParams(window.location.search), section = p.get('section') || 'overview';
-  return { section: ['overview', 'users', 'user', 'creators', 'plans', 'jobs', 'costs', 'audit', 'keywords', 'reviews', 'analysis'].includes(section) ? section as Section : 'overview', page: Math.min(10000, Math.max(0, Number.parseInt(p.get('page') || '0') || 0)), q: (p.get('q') || '').slice(0, 120), id: p.get('id') || '', status: section === 'keywords' || section === 'reviews' ? keywordStatus(p.get('status') || '') : p.get('status') || '', provider: p.get('provider') || '', user: p.get('user') || '', from: p.get('from') || '', to: p.get('to') || '', source: p.get('source') || '' };
+  return { section: ['overview', 'users', 'user', 'creators', 'plans', 'jobs', 'costs', 'audit', 'keywords', 'reviews', 'analysis'].includes(section) ? section as Section : 'overview', page: Math.min(10000, Math.max(0, Number.parseInt(p.get('page') || '0') || 0)), q: (p.get('q') || '').slice(0, 120), id: p.get('id') || '', status: section === 'keywords' || section === 'reviews' ? keywordStatus(p.get('status') || '') : p.get('status') || '', provider: p.get('provider') || '', user: p.get('user') || '', from: p.get('from') || '', to: p.get('to') || '', source: p.get('source') || '', showOlderReviews: section === 'reviews' && p.get('older') === '1' };
 }
 const keywordStatus = (status: string): KeywordReviewRecord['status'] => status === 'approved' || status === 'rejected' ? status : 'pending';
 function routeParams(route: Route) {
@@ -47,6 +47,7 @@ function routeParams(route: Route) {
   if (route.page) params.set('page', String(route.page));
   for (const key of ['q', 'id', 'status', 'provider', 'user', 'from', 'to', 'source'] as const) if (route[key]) params.set(key, route[key]);
   if (route.section === 'keywords' || route.section === 'reviews') params.set('status', keywordStatus(route.status));
+  if (route.section === 'reviews' && keywordStatus(route.status) === 'pending' && route.showOlderReviews) params.set('older', '1');
   return params;
 }
 const count = (n: number) => n.toLocaleString();
@@ -122,7 +123,11 @@ function PrivateAdmin({ userId }: { userId: string }) {
   useEffect(() => {
     let cancelled = false; setResource({ data: null, loading: true, error: null, query });
     const params = new URLSearchParams(query);
-    if (params.get('section') === 'reviews' && params.get('status') === 'pending') params.set('group', 'source');
+    if (params.get('section') === 'reviews' && params.get('status') === 'pending') {
+      params.set('group', 'source');
+      params.set('review_scope', params.get('older') === '1' ? 'older' : 'decision');
+      params.delete('older');
+    }
     void request(params).then(data => { if (!cancelled) setResource({ data, loading: false, error: null, query }); }).catch(error => { if (!cancelled && !aborted(error)) setResource({ data: null, loading: false, error: asProblem(error), query }); });
     return () => { cancelled = true; };
   }, [query, refresh, request]);
@@ -183,7 +188,12 @@ function PrivateAdmin({ userId }: { userId: string }) {
       {route.section === 'creators' && <Creators creators={resource.data.creators || []} total={resource.data.total || 0} route={route} pageSize={resource.data.pageSize} go={go} request={request} onSaved={replaceCreator} reload={retry} />}
       {route.section === 'plans' && <Plans plans={resource.data.plans || []} health={resource.data.health} request={request} onSaved={replacePlan} reload={retry} />}
       {route.section === 'analysis' && (resource.data.analysis ? <AnalysisSettings settings={resource.data.analysis} request={saveAnalysis} checkConnection={checkAnalysisConnection} reload={retry} onPendingChange={setAnalysisBusy} /> : <PanelMessage error title="Analysis settings unavailable"><p>Reload to read the latest model selection.</p><button type="button" className="ra-button" onClick={retry}>Reload latest selection</button></PanelMessage>)}
-      {route.section === 'reviews' && <>{reviewFeedback && <p className="ra-save-success" role="status">{reviewFeedback}</p>}<AnalysisReviews data={resource.data} status={keywordStatus(route.status)} page={route.page} day={route.from} onDayChange={from => go({ ...route, from, page: 0 })} onStatusChange={status => { setReviewFeedback(''); focusAfterKeywordReload.current = true; go({ ...emptyRoute, section: 'reviews', status }); }} onPageChange={page => { setReviewFeedback(''); focusAfterKeywordReload.current = true; go({ ...route, page }); }} loadDetail={loadReview} decide={decideReview} applyVideoReviews={applyVideoReviews} reload={reloadReviews} onPendingChange={setKeywordBusy} /></>}
+      {route.section === 'reviews' && <>{reviewFeedback && <p className="ra-save-success" role="status">{reviewFeedback}</p>}<AnalysisReviews
+        data={resource.data} status={keywordStatus(route.status)} page={route.page} day={route.from}
+        showOlder={route.showOlderReviews} onShowOlderChange={showOlderReviews => go({ ...route, showOlderReviews, from: '', page: 0 })}
+        onDayChange={from => go({ ...route, from, page: 0 })} onStatusChange={status => { setReviewFeedback(''); focusAfterKeywordReload.current = true; go({ ...emptyRoute, section: 'reviews', status }); }}
+        onPageChange={page => { setReviewFeedback(''); focusAfterKeywordReload.current = true; go({ ...route, page }); }} loadDetail={loadReview} decide={decideReview}
+        applyVideoReviews={applyVideoReviews} reload={reloadReviews} onPendingChange={setKeywordBusy} /></>}
       {route.section === 'keywords' && <KeywordReviews data={resource.data} status={keywordStatus(route.status)} page={route.page} onStatusChange={status => { focusAfterKeywordReload.current = true; go({ ...emptyRoute, section: 'keywords', status }); }} onPageChange={page => { focusAfterKeywordReload.current = true; go({ ...route, page }); }} request={reviewKeyword} reload={reloadKeywords} onPendingChange={setKeywordBusy} />}
       {route.section === 'jobs' && <Jobs jobs={resource.data.jobs || []} total={resource.data.total || 0} pageSize={resource.data.pageSize} route={route} go={go} />}
       {route.section === 'costs' && resource.data.costs && <CollectionCosts data={resource.data.costs} budget={resource.data.monthlyProviderBudget} filters={route} onChange={filters => go({ ...route, ...filters })} openReader={id => go({ ...emptyRoute, section: 'user', id })} />}
