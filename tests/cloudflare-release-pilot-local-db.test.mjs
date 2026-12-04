@@ -5,8 +5,8 @@ import { executionFlags, planRelease, runRelease } from '../scripts/cloudflare-r
 import { ReaderReleaseDb, jsonSql, quote, readerSources, sha256 } from './helpers/reader-release-db.mjs';
 
 const migrations = new URL('../supabase/migrations/', import.meta.url);
-const scalarFile = '20261203140050_scalar_analysis_status_updates.sql';
-const carryFile = '20261203140051_checked_release_youtube_pilot_restore.sql';
+const scalarFile = '20261204010457_scalar_analysis_status_updates.sql';
+const carryFile = '20261204010458_checked_release_youtube_pilot_restore.sql';
 const reader = 'private-fixture-reader';
 const previous = 'a'.repeat(40);
 const target = 'b'.repeat(40);

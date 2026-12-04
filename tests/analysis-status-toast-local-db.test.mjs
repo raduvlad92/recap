@@ -5,7 +5,7 @@ import { ReaderReleaseDb, jsonSql, readerSources } from './helpers/reader-releas
 
 const pgBin = process.env.READER_TEST_PG_BIN || '/opt/homebrew/opt/postgresql@17/bin';
 const migrations = new URL('../supabase/migrations/', import.meta.url);
-const scalarFile = '20261203140050_scalar_analysis_status_updates.sql';
+const scalarFile = '20261204010457_scalar_analysis_status_updates.sql';
 const migration = readFileSync(new URL(scalarFile, migrations), 'utf8');
 const reader = 'analysis-storage-fixture';
 const workspace = { version: 1, followedSourceIds: ['test-source'], customSources: [], importedUpdates: [],
