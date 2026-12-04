@@ -1,5 +1,9 @@
 # Decisions and interview
 
+## 4 December 2026 · Publish checked YouTube takeaways
+
+The owner wants the pilot to publish automatically and send only genuinely uncertain items below 50% to review. A takeaway needs independent quote-only atomic support and complete transcript conflict checking. Insufficient and contradicted findings go to the audit record. The current takeaway checker has no distinct uncertain verdict. A categorical pass or discard records a policy value of 100 or 0, distinct from the numerical keyword checker estimate. The same source scope and existing budgets apply.
+
 ## 4 December 2026 — review keywords below 50% confidence
 
 The owner wants uncertain keywords in the review queue. The YouTube pilot can publish a literal, source-checked keyword when the checker accepts it with confidence of at least 50%. A plausible keyword below 50% goes to private review. The checker estimates confidence. Its scores are not calibrated probabilities. Existing checker verdicts carry their original accepted or uncertain status without a numeric score. Takeaways still require review.

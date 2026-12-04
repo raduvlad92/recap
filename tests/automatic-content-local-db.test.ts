@@ -7,7 +7,7 @@ const available=['initdb','pg_ctl','psql'].every(bin=>{try{execFileSync(bin,['--
 const q=(s:string)=>"'"+s.replaceAll("'","''")+"'",j=(v:unknown)=>q(JSON.stringify(v))+'::jsonb';
 const owner='automatic-content-fixture',model='deepseek/deepseek-v4.1-flash-1017';
 const content='AeroBox Plus uses a quiet focus setting. The laboratory measured an improvement over the older design.';
-const hash=createHash('sha256').update(content).digest('hex');
+const sha=(text:string)=>createHash('sha256').update(text).digest('hex'),hash=sha(content);
 const record={id:'automatic-video',sourceId:'automatic-source',title:'Fixture new video',url:'https://www.youtube.com/watch?v=abcdEFGH123',publishedAt:'2026-10-29T00:00:00Z',content,contentKind:'transcript',format:'video',isSample:false,videoFormat:{kind:'regular'},topics:[],brands:[],videoKeywords:[]};
 const workspace={version:1,followedSourceIds:['automatic-source'],customSources:[{id:'automatic-source',platform:'YouTube',url:'https://www.youtube.com/@automaticfixture',status:'live'}],importedUpdates:[],savedUpdateIds:[],readLaterIds:[],settings:{}};
 const identity={adapterVersion:'content-analysis-model-v2',route:'openrouter',baseURL:'https://openrouter.ai/api/v1',provider:'relace',model,reasoningEffort:'none',pricing:{version:'fixture-pricing',inputUsdPerMillion:.07,outputUsdPerMillion:.5,cachedInputUsdPerMillion:.008,cacheWriteApplies:false,cacheWriteUsdPerMillion:null}};
@@ -35,6 +35,26 @@ describe.skipIf(!available)('automatic new-content drafts, disposable PostgreSQL
  const finish=(t:any,result:unknown=null,error:string|null=null)=>json(`select public.finish_automatic_content_task(${q(t.task.id)},${q(t.leaseToken)},${result===null?'null':j(result)},${error===null?'null':q(error)});`);
  const keyword=(keys:string[],proposals:unknown[]=[{label:'AeroBox Plus',kind:'product',reason:'Check relevance and naming'}])=>({kind:'keywords',callKeys:keys,proposals});
  const recap=(keys:string[])=>({kind:'recap',callKeys:keys,proposal:{highlights:[{text:'AeroBox Plus has a quiet focus setting.',evidenceQuote:'AeroBox Plus uses a quiet focus setting.'}]}});
+ const takeaway=recap([]).proposal.highlights[0];
+ const receipt=(p:typeof takeaway, disposition:'publish'|'unsupported'|'contradicted')=>({
+  textHash:sha(p.text),quoteHash:sha(p.evidenceQuote),disposition,confidencePercent:disposition==='publish'?100:0,
+ });
+ function checker(t:any,stage:string,prompt:unknown,value:unknown){
+  const callKey='keyword-learning:v1:fixture-'+stage;
+  const checkerModel='openai/gpt-6.1-sol-pro';
+  const call=json(`select public.reserve_keyword_learning_call(${q(t.task.session_id)},${q(callKey)},1,${q(hash)},${q(checkerModel)},
+   ${j({...identity,model:checkerModel})},repeat('a',64),.10,${j({originalKey:'automatic-video:v1:'+stage,
+    request:{key:callKey,role:'checker',system:'Fixture instructions',prompt:JSON.stringify(prompt),schema:{type:'object'},maxOutputTokens:100}})});`);
+  settle(t,call,{value,actualUsd:.001,observedUsd:.001,providerId:'fixture-provider'});
+  return callKey;
+ }
+ function checkedTakeaway(t:any,{full=true,supported=true}={}){
+  const quoteHash=sha(takeaway.evidenceQuote);
+  const prompt={sourceHash:hash,findings:[{text:takeaway.text,evidenceSpan:{quoteHash}}],sourceContext:{text:full?content:takeaway.evidenceQuote}};
+  return checker(t,'recap:check:0:0',prompt,{sourceHash:hash,readComplete:true,
+   verdicts:[{index:0,quoteHash,status:supported?'entailed':'insufficient',wholeClaimSupported:supported,contextConflict:false,
+    atoms:[{status:supported?'entailed':'insufficient',supportBasis:'quote'}]}]});
+ }
  beforeAll(()=>{
   root=mkdtempSync('/tmp/rcac-');mkdirSync(join(root,'socket'));
   execFileSync('initdb',['-D',join(root,'data'),'-A','trust','-U','postgres','--no-locale','-E','UTF8'],{stdio:'ignore'});
@@ -167,7 +187,70 @@ describe.skipIf(!available)('automatic new-content drafts, disposable PostgreSQL
   expect(finish(task,keyword([call.call.call_key],[{label:'AeroBox Plus',kind:'product',
    reason:'The AI checker accepted this literal mention. Your approval is required.'}])))
    .toEqual({state:'review',reviewCount:0,autoApprovedCount:1});
-  expect(service(`select provenance ? 'confidencePercent' from public.admin_analysis_reviews;`)).toBe('f');
+  expect(json('select provenance from public.admin_analysis_reviews;')).toMatchObject({
+   confidencePercent:100,confidenceBasis:'categorical-source-verdict',
+  });
+ });
+ it('publishes the retained point, keeps its confidence and exposes the finding to the daily input without keywords',()=>{
+  installPilot();
+  sql(`with date as (select date_trunc('second',clock_timestamp())-interval '1 hour' as at)
+   update public.reader_source_updates set published_at=date.at,
+    record=jsonb_set(record,'{publishedAt}',to_jsonb(to_char(date.at at time zone 'UTC','YYYY-MM-DD"T"HH24:MI:SS"Z"')))
+   from date;`);
+  pilotSync();
+  const t=pilotClaim();
+  const key=checkedTakeaway(t,{full:false});
+  const veto=checker(t,'recap:veto:0:0',{sourceHash:hash,sourceContext:{text:content},findings:[takeaway.text]},
+   {sourceHash:hash,readComplete:true,clear:[true]});
+  const accepted=receipt(takeaway,'publish');
+  expect(finish(t,{...recap([key,veto]),recapDecisions:[accepted]})).toEqual({state:'review',reviewCount:0,autoApprovedCount:1});
+  expect(source()).toMatchObject({videoHighlights:[{text:takeaway.text}],videoSummary:{captionHash:hash,status:'ready'}});
+  expect(json(`select to_jsonb(r) from public.admin_analysis_reviews r where kind='recap';`)).toMatchObject({
+   status:'approved',resolved_by:'system:takeaway-confidence',provenance:{findings:[accepted]},
+  });
+  const daily=json(`select public.daily_briefing_input(${q(owner)},clock_timestamp()-interval '24 hours',clock_timestamp(),current_date);`);
+  expect(daily.updates[0]).toMatchObject({state:'available',findings:[{text:takeaway.text,citation:{evidenceQuote:takeaway.evidenceQuote}}]});
+ });
+ it('rejects a takeaway when the retained checker lacks full-caption coverage',()=>{
+  installPilot();pilotSync();
+  const t=pilotClaim();
+  const key=checkedTakeaway(t,{full:false});
+  expect(()=>finish(t,{...recap([key]),recapDecisions:[receipt(takeaway,'publish')]}))
+   .toThrow(/Complete independent takeaway evidence is required/);
+  expect(source().videoHighlights).toBeUndefined();
+  expect(sql('select count(*) from public.admin_analysis_reviews;')).toBe('0');
+ });
+ it('retains the score and no reader output when the checker withholds all takeaways',()=>{
+  installPilot();pilotSync();
+  const t=pilotClaim();
+  const key=checkedTakeaway(t,{supported:false});
+  const discarded=receipt(takeaway,'unsupported');
+  expect(finish(t,{...recap([key]),proposal:{highlights:[]},recapDecisions:[discarded]})).toEqual({state:'review',reviewCount:0});
+  expect(json(`select to_jsonb(r) from public.admin_analysis_reviews r;`)).toMatchObject({
+   status:'rejected',provenance:{findings:[discarded]},resolved:{highlights:[]},
+  });
+  expect(source().videoHighlights).toBeUndefined();
+ });
+ it('keeps an empty pilot failure receipt out of the owner action queue',()=>{
+  installPilot();pilotSync();
+  const t=pilotClaim();
+  checkedTakeaway(t,{supported:false});
+  expect(finish(t,null,'automatic_recap_empty_requires_review')).toMatchObject({state:'blocked',reviewCount:1});
+  expect(sql('select count(*) from public.admin_analysis_reviews;')).toBe('1');
+  expect(service("select count(*) from public.admin_analysis_review_queue where status='pending';")).toBe('0');
+ });
+ it('publishes an existing checked verbatim draft through the same guarded replay helper',()=>{
+  installPilot();pilotSync();
+  const t=pilotClaim();
+  const point={text:takeaway.evidenceQuote,evidenceQuote:takeaway.evidenceQuote};
+  const key=checker(t,'recap:backfill-context-check:0',{caption:content,quotes:[point.text]},{supported:[true]});
+  expect(finish(t,{...recap([key]),proposal:{highlights:[point]}})).toEqual({state:'review',reviewCount:1});
+  const review=json('select to_jsonb(r) from public.admin_analysis_reviews r;');
+  const replay=`select to_jsonb(recap_internal.publish_checked_pilot_review(${q(review.id)},${q(review.updated_at)}));`;
+  expect(()=>sql('set role authenticated;'+replay)).toThrow(/permission denied/);
+  expect(json(replay)).toBe(true);
+  expect(source().videoHighlights).toEqual([{text:point.text}]);
+  expect(()=>json(replay)).toThrow(/source or revision changed/);
  });
  it('serializes competing scoped reservations against the same daily budget',async()=>{
   installPilot();addVideo('second-pilot-video');pilotSync();

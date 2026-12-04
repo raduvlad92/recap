@@ -1,5 +1,9 @@
 # Tracked implementation and validation plan
 
+## Checked pilot publication · 4 December
+
+Verify the exact PR head, review and journal the migration, then hand the merge to the PM. Verify the serving Workers and automatic restoration of the same three-channel pilot. Replay eligible retained December items through the checked publication function with no model calls. Check the first genuine published cards and the next natural 08:00 snapshot.
+
 ## Unattended release restoration · 3 December
 
 Verify the combined storage and recurring-scope release on the exact head after the December 4 cutoff. Review and journal both migrations in order after a fresh decoded backup. Start the new 72-hour observation window only after the release serves and the checkpoint proves the recurring scope carried automatically. [Release protocol](docs/tech/CLOUDFLARE-RELEASE-CONTROLLER.md#recurring-youtube-scope-restoration)

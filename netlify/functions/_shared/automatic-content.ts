@@ -24,10 +24,15 @@ export interface AutomaticContentTask {
  id:string; user_id:string; update_id:string; content_hash:string; task:'keywords'|'recap'; session_id:string; lease_claims?:number;
 }
 export interface AutomaticContentClaim {task:AutomaticContentTask;record:SourceUpdate;leaseToken:string}
+type CheckedRecapDecision = {
+ textHash:string; quoteHash:string;
+ disposition:'publish'|'unsupported'|'contradicted';
+ confidencePercent:0|100;
+};
 export interface AutomaticContentResult {
  kind:'keywords'|'recap'; callKeys:string[];
  proposals?:Array<{label:string;kind:string;reason:string;confidencePercent?:number}>;
- proposal?:{highlights:RecapPoint[]};reason?:string;
+ proposal?:{highlights:RecapPoint[]};reason?:string;recapDecisions?:CheckedRecapDecision[];
 }
 export interface AutomaticContentStore {
  sync():Promise<{synchronized:number}>;
@@ -483,7 +488,7 @@ export function automaticVideoRecapAdmission(claim:AutomaticContentClaim,maximum
  return {admitted:false,requiredUsd:null,verificationUsd:null,windows,plan:null};
 }
 
-async function videoRecapProposals(claim:AutomaticContentClaim,run:(input:KeywordLearningInput)=>Promise<GenerationResult>,budget:VideoRecapBudget){
+async function videoRecapProposals(claim:AutomaticContentClaim,run:(input:KeywordLearningInput)=>Promise<GenerationResult>,budget:VideoRecapBudget,publish=false){
  const content=claim.record.content!;
  const maximumUsd=Math.min(VIDEO_RECAP_MAXIMUM_USD,budget.maximumUsd);
  const focused=budget.focused===true;
@@ -560,13 +565,18 @@ async function videoRecapProposals(claim:AutomaticContentClaim,run:(input:Keywor
  const shortlist=[...candidates.entries()].sort(([a],[b])=>a-b).map(([,point])=>point)
   .filter((point,index,all)=>all.findIndex(other=>other.text===point.text)===index);
  if(!shortlist.length)return fail('automatic_recap_empty_requires_review');
+ const dispositions=new Map<RecapPoint,CheckedRecapDecision['disposition']>();
  const verify=async(points:RecapPoint[],window:{start:number;content:string},stage:string,future:readonly number[],parent?:SettledVideoOutputError):Promise<RecapPoint[]>=>{
   const request=recapVerificationInput(claim,points,stage,window);
   const bindings=points.map((point,index)=>{
    const {evidenceSpan}=recapEvidence(point,content,claim.task.content_hash,index);
    return evidenceSpan.start>=window.start&&evidenceSpan.end<=window.start+window.content.length?evidenceSpan:undefined;
   });
-  const checked=(value:unknown)=>validateRecapVerification(repairRecapVerificationOffsets(value,points),points,content,claim.task.content_hash,bindings);
+  const checked=(value:unknown)=>{
+   const verdicts=validateRecapVerification(repairRecapVerificationOffsets(value,points),points,content,claim.task.content_hash,bindings);
+   for(const verdict of verdicts)dispositions.set(points[verdict.index],verdict.supported?'publish':verdict.status==='contradicted'?'contradicted':'unsupported');
+   return verdicts;
+  };
   try{
    const result=await runVideoCall(parent?videoRecovery(parent,request,stage):request,reserve(future));
    return checked(result.value)
@@ -628,8 +638,21 @@ async function videoRecapProposals(claim:AutomaticContentClaim,run:(input:Keywor
     ||!Array.isArray(value.clear)||value.clear.length!==highlights.length||value.clear.some(clear=>typeof clear!=='boolean'))return fail('automatic_recap_invalid_check');
    value.clear.forEach((clear,index)=>{if(!clear)excluded.add(index);});
   }
-  highlights=highlights.filter((_,index)=>!excluded.has(index));
+  highlights=highlights.filter((point,index)=>{
+   if(!excluded.has(index))return true;
+   dispositions.set(point,'contradicted');
+   return false;
+  });
   withheld+=excluded.size;
+ }
+ if(publish){
+  const recapDecisions=shortlist.map(point=>{
+   const disposition=dispositions.get(point)!;
+   return {textHash:sha(point.text),quoteHash:sha(point.evidenceQuote),disposition,confidencePercent:disposition==='publish'?100 as const:0 as const};
+  });
+  return {highlights,recapDecisions,reason:highlights.length
+   ?'The independent checker accepted these caption-grounded takeaways after the transcript conflict check.'
+   :'No takeaway passed the independent source checks.'};
  }
  if(!highlights.length)return fail('automatic_recap_empty_requires_review');
  return {highlights,reason:'The independent AI checker found quote-only support for each retained finding. This draft requires your approval.'
@@ -643,9 +666,8 @@ function legacyKind(kind:unknown):string{
  return 'category';
 }
 
-/** Accepted and uncertain suggestions are held. Discarded suggestions remain
- * in the exact model receipts; they do not flood the human review list.
- * The existing decision API remains the only publication path. */
+/** Generate evidence-bound proposals. The database owns publication and keeps
+ * the original model receipts, including discarded candidates. */
 export async function generateAutomaticContent(claim:AutomaticContentClaim,call:(input:KeywordLearningInput)=>Promise<GenerationResult>,beforeCall:()=>void=()=>{},options:RecapQualityOptions={}):Promise<AutomaticContentResult>{
  if(typeof claim.record.content!=='string'||contentHash(claim.record.content)!==claim.task.content_hash||claim.record.id!==claim.task.update_id)return fail('automatic_content_source_changed');
  if(claim.record.contentProvenance!==undefined&&!sanitizeContentProvenance(claim.record.contentProvenance,claim.record.content))return fail('automatic_content_provenance_changed');
@@ -655,8 +677,10 @@ export async function generateAutomaticContent(claim:AutomaticContentClaim,call:
  if(claim.task.task==='recap'){
   const budget=video&&(options.videoBudget?await options.videoBudget():{maximumUsd:VIDEO_RECAP_MAXIMUM_USD,maximumCalls:100});
   if(video&&!budget)return fail('automatic_video_recap_budget_insufficient');
-  const recap=budget?await videoRecapProposals(claim,run,budget):await recapProposals(claim,run,options);
-  return {kind:'recap',callKeys,proposal:{highlights:recap.highlights},reason:recap.reason};
+  const recap:{highlights:RecapPoint[];reason:string;recapDecisions?:CheckedRecapDecision[]}=
+   budget?await videoRecapProposals(claim,run,budget,options.publishCheckedRecaps):await recapProposals(claim,run,options);
+  return {kind:'recap',callKeys,proposal:{highlights:recap.highlights},reason:recap.reason,
+   ...(recap.recapDecisions?{recapDecisions:recap.recapDecisions}:{})};
  }
  if(claim.task.task!=='keywords')return fail('automatic_content_invalid_task');
  const keywordVideo=video?await videoKeywordOutput(claim.record,{sessionId:claim.task.session_id,sourceOrdinal:1,sourceHash:claim.task.content_hash},
@@ -756,7 +780,7 @@ export function createAutomaticContentWorker(overrides:Partial<WorkerDependencie
      }
     }
     const admission=()=>overrides.recapAdmission?overrides.recapAdmission(claim):db?readRecapCorrectionAdmission(db,claim,now):Promise.resolve(null);
-    const result=await generateAutomaticContent(claim,call,()=>{if(now()>deadline-130_000)return fail('automatic_worker_yield');},{legacyVideoSession,combinedVideoKeywords,scoredVideoKeywords,...(overrides.recapAdmission||db?{baseAdmission:admission}:{}),correctionAdmission:()=>overrides.correctionAdmission?overrides.correctionAdmission(claim):admission(),...(db?{videoBudget:()=>readVideoRecapBudget(db,claim,!!pilotRelease)}:{})});
+    const result=await generateAutomaticContent(claim,call,()=>{if(now()>deadline-130_000)return fail('automatic_worker_yield');},{legacyVideoSession,combinedVideoKeywords,scoredVideoKeywords,publishCheckedRecaps:!!pilotRelease,...(overrides.recapAdmission||db?{baseAdmission:admission}:{}),correctionAdmission:()=>overrides.correctionAdmission?overrides.correctionAdmission(claim):admission(),...(db?{videoBudget:()=>readVideoRecapBudget(db,claim,!!pilotRelease)}:{})});
     const saved=await store.finish(claim,result);
     if(!object(saved)||saved.reviewCount!==0)stats.queuedForReview++;
    }catch(error){

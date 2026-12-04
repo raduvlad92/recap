@@ -1,5 +1,9 @@
 # Current status
 
+## 4 December 2026 · Automatic takeaways publication candidate
+
+The recurring YouTube pilot can publish a takeaway after the independent exact-quote checker and transcript conflict check agree. The candidate writes the same reader archive and cited daily finding used by approved takeaways, even when a video has no accepted keyword. It preserves the rejected findings and confidence in private audit evidence. The checked release and subsequent replay of eligible pending drafts are separate steps.
+
 ## 4 December 2026 · Admin review queue restored
 
 The full review queue intermittently exceeded its database statement timeout while extracting source labels from large saved snapshots. Migration `20261204002412` is live and journaled. It projects the original title and URL into a private table and simplifies legacy review matching. A production-data rehearsal returned the same grouped results in 0.67 seconds versus 7.37 seconds. The signed-in production API returned HTTP 200 for the full queue and all three pages for December 3, including all 129 new backfill drafts. Publication still requires review. [Migration and regression checks](https://github.com/raduvlad92/recap/pull/96)

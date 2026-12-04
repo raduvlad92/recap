@@ -115,8 +115,11 @@ describe('automatic video analysis without paid calls', () => {
     return settled({sourceHash:input.sourceHash,readComplete:true,clear:[true,false]});
    }
    return modelResponse(input,content);
-  },undefined,{videoBudget:async()=>({maximumUsd:.30,maximumCalls:100,focused:true})});
+  },undefined,{videoBudget:async()=>({maximumUsd:.30,maximumCalls:100,focused:true}),publishCheckedRecaps:true});
   expect(atomic).toEqual([primary,secondary]);
+  expect(output.recapDecisions?.map(({disposition,confidencePercent})=>({disposition,confidencePercent}))).toEqual([
+   {disposition:'publish',confidencePercent:100},{disposition:'contradicted',confidencePercent:0},
+  ]);
   expect(vetoed[0].start).toBe(0);
   expect(vetoed.at(-1)!.start+vetoed.at(-1)!.text.length).toBe(content.length);
   expect(vetoed.every(({start,text},index)=>content.slice(start,start+text.length)===text

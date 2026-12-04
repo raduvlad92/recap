@@ -1,5 +1,9 @@
 # Demo and evidence log
 
+## 4 December 2026 · Pilot publication distribution
+
+Read-only production evidence as of 11:32 UTC covers 16 pilot videos with saved checker activity since 1 December UTC, including the owner's backfill. Items were deduplicated by video, caption and source revision and exact finding or normalized keyword identity. Of 847 items with a stored review outcome or an explicit checker rejection, 193 (22.79%) were published, 57 (6.73%) were waiting for review and 597 (70.48%) were discarded. Applying the candidate policy to those receipts projects 249 (29.40%) published, one (0.12%) held and 597 (70.48%) discarded. The 56 newly eligible items comprise 26 takeaways and 30 keywords before replay verification. A further 493 checked candidates had no final item or explicit final rejection. Four empty task receipts held no finding. The measurement used no provider calls.
+
 ## 4 December 2026 · Backfill keyword approval
 
 The owner authorized automatic approval of confident keywords. Across the 14-video backfill, 193 accepted literal keywords were published and read back at their original caption revisions. One uncertain keyword remains pending. Earlier drafts carried categorical verdicts. The backfill approval required no model or collection calls.
