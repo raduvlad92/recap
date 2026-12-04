@@ -129,7 +129,7 @@ test('clears a scoped fixture day with a keyword batch and an individual recap',
     return route.fulfill({ json: { record: { ...recap, status: 'approved' }, published: true } });
   });
 
-  await page.goto('/admin/?section=reviews');
+  await page.goto('/admin/?section=reviews&older=1');
   await page.getByLabel('Draft date (UTC)').fill(day);
   await page.getByRole('button', { name: 'Apply date' }).click();
   await expect(page.getByText('2 pending items')).toBeVisible();
@@ -148,4 +148,38 @@ test('clears a scoped fixture day with a keyword batch and an individual recap',
   await page.getByRole('button', { name: 'Load remaining reviews' }).click();
   await expect(page.getByRole('heading', { name: 'No pending reviews' })).toBeVisible();
   expect(actions).toEqual(['keyword batch', 'individual recap']);
+});
+
+test('opens the one decision by default and reveals older drafts only after opting in', async ({ page }) => {
+  const recent = { ...keyword, id: 'uncertain', label: 'Maybe a product name', sourceTitle: 'December video',
+    qualityScore: null, createdAt: '2026-12-03T08:00:00Z' };
+  await page.route('**/api/admin?*', async route => {
+    const params = new URL(route.request().url()).searchParams;
+    if (params.get('section') === 'access') return route.fulfill({ json: {} });
+    expect(route.request().method()).toBe('GET');
+    expect(params.get('group')).toBe('source');
+    expect(params.get('page')).toBe(null);
+    const scope = params.get('review_scope');
+    expect(['decision', 'older']).toContain(scope);
+    return route.fulfill({ json: scope === 'older'
+      ? { reviews: [recap, keyword], total: 1449, groupTotal: 196, page: 0, pageSize: 6 }
+      : { reviews: [recent], total: 1, groupTotal: 1, page: 0, pageSize: 6 } });
+  });
+  await page.goto('/admin/?section=reviews');
+  await expect(page.getByText('1 pending item', { exact: true })).toBeVisible();
+  await expect(page.getByText('AI unsure: your call', { exact: true })).toBeVisible();
+  await expect(page.getByRole('button', { name: /Fixture video/ })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Next', exact: true })).toBeDisabled();
+  await expectNoOverflow(page, '.ra-review-summary');
+
+  await page.getByRole('button', { name: 'Show older unverified drafts' }).click();
+  await expect(page.getByText('1,449 pending items', { exact: true })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Show older unverified drafts' })).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.getByRole('button', { name: /Fixture video/ })).toBeVisible();
+  await expect(page.getByRole('button', { name: /December video/ })).toHaveCount(0);
+  await expectNoOverflow(page, '.ra-review-queue');
+
+  await page.goBack();
+  await expect(page.getByText('1 pending item', { exact: true })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Show older unverified drafts' })).toHaveAttribute('aria-pressed', 'false');
 });

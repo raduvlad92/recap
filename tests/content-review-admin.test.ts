@@ -70,6 +70,21 @@ describe('compact private content review API',()=>{
     expect(JSON.stringify(payload)).not.toContain('user_private');
     expect(s.rpc).toHaveBeenCalledWith('admin_grouped_analysis_reviews', { p_page: 0, p_day: null });
   });
+  it.each(['decision', 'older'])('passes the %s queue scope to the grouped database query', async scope => {
+    const s = stub();
+    s.rpc.mockResolvedValueOnce({ data: { reviews: [], total: 0, groupTotal: 0, page: 0, pageSize: 6 }, error: null });
+    const response = await s.run(get('section=reviews&status=pending&group=source&review_scope=' + scope));
+    expect(response.status).toBe(200);
+    expect(s.rpc).toHaveBeenCalledWith('admin_grouped_analysis_reviews_scoped', { p_page: 0, p_day: null, p_scope: scope });
+    expect(s.queries.get('admin_audit_events')!.insert).toHaveBeenCalledWith(expect.objectContaining({
+      details: { status: 'pending', page: 0, group: 'source', day: null, scope },
+    }));
+  });
+  it('rejects unknown review queue filters before querying the database', async () => {
+    const s = stub();
+    expect((await s.run(get('section=reviews&status=pending&group=source&review_scope=invalid'))).status).toBe(400);
+    expect(s.rpc).not.toHaveBeenCalled();
+  });
   it('validates batch revisions and authorization before the decision RPC', async () => {
     const s = stub(), target = { id, expectedUpdatedAt: rev, decision: 'approve' };
     const body = { action: 'apply_video_reviews', targets: [target] };

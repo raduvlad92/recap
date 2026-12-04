@@ -2,7 +2,7 @@
 
 ## Checked pilot publication · 4 December
 
-Verify the exact PR head, review and journal the migration, then hand the merge to the PM. Verify the serving Workers and automatic restoration of the same three-channel pilot. Replay eligible retained December items through the checked publication function with no model calls. Check the first genuine published cards and the next natural 08:00 snapshot.
+Verify the decision queue and its older-drafts filter on the exact candidate. After the reviewed migration and checked release, confirm the owner sees the one December decision and can open the November backlog. Restart the unattended observation after the same pilot scope automatically restores. Verify the first unattended publication and the next natural 08:00 snapshot.
 
 ## Unattended release restoration · 3 December
 

@@ -11,6 +11,7 @@ interface ReviewProblem { status: number; message: string }
 interface Props {
   data: Partial<ContentReviewPage>; status: ContentReviewStatus; page: number;
   day?: string; onDayChange?: (day: string) => void;
+  showOlder?: boolean; onShowOlderChange?: (show: boolean) => void;
   onStatusChange: (status: ContentReviewStatus) => void; onPageChange: (page: number) => void;
   loadDetail: LoadContentReview; decide: DecideContentReview; applyVideoReviews?: ApplyVideoReviews; reload: () => void; onPendingChange: (pending: boolean) => void;
 }
@@ -35,9 +36,9 @@ const uncertainDecision = (error: ReviewProblem) => error.status === 0 || error.
 const canStageKeywordApproval = (record: ContentReviewSummary) =>
   record.kind === 'keyword' && record.origin === 'analysis' && record.qualityScore === 100;
 
-export function AnalysisReviews({ data, status, page, day, onDayChange, onStatusChange, onPageChange, loadDetail, decide, applyVideoReviews, reload, onPendingChange }: Props) {
+export function AnalysisReviews({ data, status, page, day, onDayChange, showOlder = false, onShowOlderChange, onStatusChange, onPageChange, loadDetail, decide, applyVideoReviews, reload, onPendingChange }: Props) {
   const [pendingKeys, setPendingKeys] = useState<Set<string>>(() => new Set()), [openKey, setOpenKey] = useState<string | null>(null), [selected, setSelected] = useState<Set<string>>(() => new Set()), [outcomes, setOutcomes] = useState<Record<string, BulkReviewOutcome>>({}), [bulk, setBulk] = useState<{ total: number; running: boolean; results: Record<string, BulkReviewOutcome> } | null>(null);
-  const [expandedGroups, setExpandedGroups] = useState<Set<string>>(() => new Set());
+  const [toggledGroups, setToggledGroups] = useState<Set<string>>(() => new Set());
   const [manualSelection, setManualSelection] = useState(false);
   const [staged, setStaged] = useState<VideoReviewTarget[]>([]);
   const [smartReport, setSmartReport] = useState('');
@@ -45,10 +46,11 @@ export function AnalysisReviews({ data, status, page, day, onDayChange, onStatus
   const smartReportRef = useRef<HTMLDivElement>(null);
   useEffect(() => { if (smartReport) smartReportRef.current?.focus(); }, [smartReport]);
   const pending = useRef(new Set<string>()), bulkLocked = useRef(false), active = useRef(true), outcomesRef = useRef<Record<string, BulkReviewOutcome>>({}), selectPageRef = useRef<HTMLInputElement>(null);
-  const records = Array.isArray(data.reviews) ? data.reviews : [], scope = status + ':' + page + ':' + records.map(record => reviewKey(record) + '@' + record.updatedAt).join('|'), currentScope = useRef(scope), selectionScope = useRef(scope);
+  const decisionQueue = status === 'pending' && Boolean(onShowOlderChange) && !showOlder;
+  const records = Array.isArray(data.reviews) ? data.reviews : [], scope = status + ':' + page + ':' + showOlder + ':' + records.map(record => reviewKey(record) + '@' + record.updatedAt).join('|'), currentScope = useRef(scope), selectionScope = useRef(scope);
   currentScope.current = scope;
   useEffect(() => { active.current = true; return () => { active.current = false; onPendingChange(false); }; }, [onPendingChange]);
-  useEffect(() => { setSelected(new Set()); setOutcomes({}); outcomesRef.current = {}; setBulk(null); setOpenKey(null); setExpandedGroups(new Set()); setManualSelection(false); setStaged([]); setSmartReport(''); setSmartRunning(false); selectionScope.current = scope; }, [scope]);
+  useEffect(() => { setSelected(new Set()); setOutcomes({}); outcomesRef.current = {}; setBulk(null); setOpenKey(null); setToggledGroups(new Set()); setManualSelection(false); setStaged([]); setSmartReport(''); setSmartRunning(false); selectionScope.current = scope; }, [scope]);
   const needsRowReload = (key: string) => { const error = outcomesRef.current[key]?.error; return !!error && (uncertainDecision(error) || [401, 403, 409].includes(error.status)); };
   const shownRecords = records.map(record => outcomes[reviewKey(record)]?.result?.record ?? record).filter(record => record.status === status), eligible = status === 'pending' ? shownRecords.filter(record => !pendingKeys.has(reviewKey(record)) && !outcomes[reviewKey(record)]?.error) : [];
   const selectedItems = selectionScope.current === scope ? eligible.filter(record => selected.has(reviewKey(record))) : [];
@@ -210,14 +212,17 @@ export function AnalysisReviews({ data, status, page, day, onDayChange, onStatus
     <div className="ra-review-tools"><label htmlFor="ra-review-status">Status<select id="ra-review-status" value={status} disabled={busy || stagedTargets.length > 0} onChange={event => onStatusChange(event.target.value as ContentReviewStatus)}>{Object.entries(statuses).map(([value, label]) => <option key={value} value={value}>{label}</option>)}</select></label>{grouped && onDayChange && <form className="ra-review-date" key={day} onSubmit={event => {
       event.preventDefault();
       onDayChange(String(new FormData(event.currentTarget).get('date') || ''));
-    }}><label>Draft date (UTC)<input name="date" type="date" defaultValue={day} disabled={busy || stagedTargets.length > 0} /></label><button className="ra-button ra-button-small" type="submit" disabled={busy || stagedTargets.length > 0}>Apply date</button></form>}<p>{`${total.toLocaleString()} ${status} ${total === 1 ? 'item' : 'items'}`}</p></div>
+    }}><label>Draft date (UTC)<input name="date" type="date" defaultValue={day} disabled={busy || stagedTargets.length > 0} /></label><button className="ra-button ra-button-small" type="submit" disabled={busy || stagedTargets.length > 0}>Apply date</button></form>}
+      {grouped && onShowOlderChange && <button className="ra-button ra-button-small" type="button" aria-pressed={showOlder} disabled={busy || stagedTargets.length > 0}
+        onClick={() => onShowOlderChange(!showOlder)}>Show older unverified drafts</button>}
+      <p>{`${total.toLocaleString()} ${status} ${total === 1 ? 'item' : 'items'}`}</p></div>
     {status === 'pending' && records.length > 0 && showManual && <div className="ra-review-bulk-tools" role="group" aria-label="Bulk review decisions">
       <label className="ra-review-select-page"><input ref={selectPageRef} type="checkbox" aria-label="Select this page" aria-checked={mixed ? 'mixed' : allSelected} checked={allSelected} disabled={batchBusy || !eligible.length} onChange={() => { if (!bulkLocked.current) { selectionScope.current = scope; setSelected(allSelected ? new Set() : new Set(eligible.map(reviewKey))); } }} /><span>Select this page</span></label>
       <button className="ra-text-button" type="button" disabled={busy || selectedCount === 0} onClick={() => setSelected(new Set())}>Clear</button><span className="ra-review-selected-count" role="status">{selectedCount} selected</span>
       <div className="ra-review-bulk-actions">{applyVideoReviews && <button className="ra-button ra-button-primary ra-button-small" type="button" disabled={busy || stagedTargets.length > 0 || selectedCount === 0 || selectedCount > 50 || !selectedItems.every(canStageKeywordApproval)} onClick={() => stage(selectedItems, 'approve')}>Stage selected keywords</button>}<button className="ra-button ra-button-small" type="button" disabled={busy || stagedTargets.length > 0 || selectedCount === 0 || selectedCount > 50} onClick={() => void rejectSelected()}>Reject selected</button></div>
       <p className="ra-review-bulk-note">{selectedCount > 50 ? 'Choose up to 50 drafts for a manual batch.' : 'Bulk approval requires a verified keyword citation.'}</p>
     </div>}
-    {grouped && <div className="ra-review-group-tools">
+    {grouped && !decisionQueue && <div className="ra-review-group-tools">
       <p className="ra-review-keyboard">Use ↑ and ↓ to move between sources or drafts, and Enter to open. Keywords with a score of 100 have a verified source citation. Open each recap to approve it.</p>
       {records.length > 0 && <button className="ra-text-button" type="button" aria-pressed={manualSelection} disabled={busy || stagedTargets.length > 0} onClick={() => {
         setManualSelection(value => !value);
@@ -234,11 +239,11 @@ export function AnalysisReviews({ data, status, page, day, onDayChange, onStatus
     {shownRecords.length ? <ul className="ra-review-list" onKeyDown={grouped ? navigateReview : undefined}>{groupedRecords.map(record => {
       const key = reviewKey(record), outcome = outcomes[key];
       const sourceKey = groupKey(record), group = sourceGroups.get(sourceKey)!, first = group[0] === record;
-      const groupOpen = !grouped || expandedGroups.has(sourceKey);
+      const groupOpen = !grouped || toggledGroups.has(sourceKey) !== decisionQueue;
       const ready = first && grouped ? group.filter(item => canStageKeywordApproval(item) && eligibleIds.has(reviewKey(item))) : [];
       const low = first && grouped ? group.filter(item => item.origin === 'analysis' && item.qualityScore === 0 && eligibleIds.has(reviewKey(item))) : [];
       const stageAction = (items: ContentReviewSummary[], decision: VideoReviewTarget['decision'], label: string, undo: string) => {
-        if (!applyVideoReviews || manualSelection || !items.length) return null;
+        if (decisionQueue || !applyVideoReviews || manualSelection || !items.length) return null;
         const all = items.every(item => stagedIds.has(item.id));
         return <button className="ra-button ra-button-small" type="button"
           disabled={busy}
@@ -248,7 +253,7 @@ export function AnalysisReviews({ data, status, page, day, onDayChange, onStatus
       const groupSelected = selectionScope.current === scope && groupKeywords.every(item => selected.has(reviewKey(item)));
       return <li hidden={grouped && !first && !groupOpen} aria-busy={pendingKeys.has(key)} key={key + ':' + record.updatedAt}>
         {first && grouped && <div className="ra-review-video">
-          <button className="ra-review-video-toggle" type="button" data-video-toggle aria-expanded={groupOpen} onClick={() => setExpandedGroups(previous => {
+          <button className="ra-review-video-toggle" type="button" data-video-toggle aria-expanded={groupOpen} onClick={() => setToggledGroups(previous => {
             const next = new Set(previous);
             if (next.has(sourceKey)) next.delete(sourceKey); else next.add(sourceKey);
             return next;
@@ -265,13 +270,13 @@ export function AnalysisReviews({ data, status, page, day, onDayChange, onStatus
           const sameScope = selectionScope.current === scope; selectionScope.current = scope;
           setSelected(previous => { const next = sameScope ? new Set(previous) : new Set<string>(); for (const item of groupKeywords) { if (groupSelected) next.delete(reviewKey(item)); else next.add(reviewKey(item)); } return next; });
         }}>{groupSelected ? 'Clear keywords' : 'Select keywords'}</button>}</div>}
-        <div hidden={!groupOpen} className={status === 'pending' && showManual ? 'ra-review-select-row' : undefined}>{status === 'pending' && showManual && <label className="ra-review-row-selection">{record.status === 'pending' && <input type="checkbox" aria-label={'Select ' + kindLabel(record.kind).toLowerCase() + ' ' + (record.label || 'unnamed item') + ' from ' + (record.sourceTitle || 'untitled source')} checked={selectionScope.current === scope && selected.has(key)} disabled={batchBusy || pendingKeys.has(key) || !!outcome?.error} onChange={() => toggleSelected(key)} />}</label>}<div className="ra-review-row-content"><ReviewRow record={record} open={openKey === key} toggle={() => setOpenKey(value => value === key ? null : key)} loadDetail={loadDetail} decide={save} disabled={batchBusy || pendingKeys.has(key)} writeDisabled={needsRowReload(key) || stagedTargets.length > 0} reloadDisabled={busy} pending={pendingKeys.has(key)} reload={reload} />{outcome?.error && <p className="ra-review-row-result">{uncertainDecision(outcome.error) ? 'Decision not confirmed: ' : 'Not saved: '}{outcome.error.message}</p>}{outcome?.unattempted && <p className="ra-review-row-result ra-muted">Not attempted.</p>}</div></div></li>;
+        <div hidden={!groupOpen} className={status === 'pending' && showManual ? 'ra-review-select-row' : undefined}>{status === 'pending' && showManual && <label className="ra-review-row-selection">{record.status === 'pending' && <input type="checkbox" aria-label={'Select ' + kindLabel(record.kind).toLowerCase() + ' ' + (record.label || 'unnamed item') + ' from ' + (record.sourceTitle || 'untitled source')} checked={selectionScope.current === scope && selected.has(key)} disabled={batchBusy || pendingKeys.has(key) || !!outcome?.error} onChange={() => toggleSelected(key)} />}</label>}<div className="ra-review-row-content"><ReviewRow record={record} decisionQueue={decisionQueue} open={openKey === key} toggle={() => setOpenKey(value => value === key ? null : key)} loadDetail={loadDetail} decide={save} disabled={batchBusy || pendingKeys.has(key)} writeDisabled={needsRowReload(key) || stagedTargets.length > 0} reloadDisabled={busy} pending={pendingKeys.has(key)} reload={reload} />{outcome?.error && <p className="ra-review-row-result">{uncertainDecision(outcome.error) ? 'Decision not confirmed: ' : 'Not saved: '}{outcome.error.message}</p>}{outcome?.unattempted && <p className="ra-review-row-result ra-muted">Not attempted.</p>}</div></div></li>;
     })}</ul> : <div className="ra-review-empty"><h2>{removed > 0 ? 'This loaded page is done' : page > 0 ? 'No items on this page' : `No ${status} reviews`}</h2><p>{removed > 0 ? 'Load remaining reviews when you are ready to continue.' : page > 0 ? 'Go to the previous page or refresh the list.' : status === 'pending' ? 'Held keywords and recaps will appear here.' : `Items you marked ${status} will appear here.`}</p></div>}
     <div className="ra-pagination">{pagingDirty && <button className="ra-button ra-button-small" type="button" disabled={busy || stagedTargets.length > 0} onClick={reload}>Load remaining reviews</button>}<p>{grouped ? `${groupStart}–${groupEnd} of ${data.groupTotal} sources` : `${start.toLocaleString()}–${end.toLocaleString()} of ${total.toLocaleString()}`}</p><div><button className="ra-button ra-button-small" type="button" disabled={busy || stagedTargets.length > 0 || (!grouped && pagingDirty) || page === 0} onClick={() => onPageChange(page - 1)}><ChevronLeft size={15} aria-hidden="true" />Previous</button><button className="ra-button ra-button-small" type="button" disabled={busy || stagedTargets.length > 0 || pagingDirty || (page + 1) * pageSize >= (data.groupTotal ?? total)} onClick={() => onPageChange(page + 1)}>Next<ChevronRight size={15} aria-hidden="true" /></button></div></div>
   </section>;
 }
 
-function ReviewRow({ record, open, toggle, loadDetail, decide, disabled, writeDisabled = false, reloadDisabled = false, pending, reload }: { record: ContentReviewSummary; open: boolean; toggle: () => void; loadDetail: LoadContentReview; decide: DecideContentReview; disabled: boolean; writeDisabled?: boolean; reloadDisabled?: boolean; pending: boolean; reload: () => void }) {
+function ReviewRow({ record, decisionQueue, open, toggle, loadDetail, decide, disabled, writeDisabled = false, reloadDisabled = false, pending, reload }: { record: ContentReviewSummary; decisionQueue: boolean; open: boolean; toggle: () => void; loadDetail: LoadContentReview; decide: DecideContentReview; disabled: boolean; writeDisabled?: boolean; reloadDisabled?: boolean; pending: boolean; reload: () => void }) {
   const [detail, setDetail] = useState<ContentReviewDetail | null>(null), [loading, setLoading] = useState(false), [error, setError] = useState<ReviewProblem | null>(null), active = useRef(true), loadingRef = useRef(false), prefix = useId();
   useEffect(() => { active.current = true; return () => { active.current = false; }; }, []);
   const load = async () => {
@@ -285,9 +290,11 @@ function ReviewRow({ record, open, toggle, loadDetail, decide, disabled, writeDi
     finally { loadingRef.current = false; if (active.current) setLoading(false); }
   };
   const expand = () => { toggle(); if (!open && !detail && !loadingRef.current) void load(); };
+  const label = decisionQueue ? 'AI unsure: your call' : record.qualityScore === undefined
+    ? statuses[record.status] : record.qualityScore === null ? 'Unscored' : record.qualityScore + '/100';
   return <>
     <button type="button" className="ra-review-summary" disabled={disabled} onClick={expand} aria-expanded={open} aria-controls={open ? prefix + '-detail' : undefined}>
-      <ChevronRight className="ra-review-chevron" size={15} aria-hidden="true" /><span className="ra-review-kind">{kindLabel(record.kind)}</span><span className="ra-review-label" dir="auto" title={record.label}>{record.label || (record.kind === 'recap' ? 'Recap needs a decision' : 'Keyword needs a decision')}</span><span className="ra-review-source" dir="auto" title={record.sourceTitle}>{record.sourceTitle || 'Untitled source'}</span><span className="ra-review-reason" dir="auto" title={record.reason}>{record.reason || record.decisionRequired}</span><span className="ra-review-state">{pending ? 'Saving…' : record.qualityScore === undefined ? statuses[record.status] : record.qualityScore === null ? 'Unscored' : record.qualityScore + '/100'}</span>
+      <ChevronRight className="ra-review-chevron" size={15} aria-hidden="true" /><span className="ra-review-kind">{kindLabel(record.kind)}</span><span className="ra-review-label" dir="auto" title={record.label}>{record.label || (record.kind === 'recap' ? 'Recap needs a decision' : 'Keyword needs a decision')}</span><span className="ra-review-source" dir="auto" title={record.sourceTitle}>{record.sourceTitle || 'Untitled source'}</span><span className="ra-review-reason" dir="auto" title={record.reason}>{record.reason || record.decisionRequired}</span><span className="ra-review-state">{pending ? 'Saving…' : label}</span>
     </button>
     {open && <div className="ra-review-detail" id={prefix + '-detail'}>
       {loading ? <div className="ra-loading" role="status"><RefreshCw size={15} aria-hidden="true" />Loading source and prompt…</div> : error ? <div className="ra-save-error" role="alert"><p>{error.message}</p><button className="ra-button ra-button-small" type="button" onClick={() => void load()}>Retry details</button></div> : detail ? <ReviewDecisionPanel detail={detail} loadDetail={loadDetail} decide={decide} disabled={disabled} writeDisabled={writeDisabled} reloadDisabled={reloadDisabled} pending={pending} reload={reload} /> : null}

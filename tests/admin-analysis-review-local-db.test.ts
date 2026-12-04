@@ -100,6 +100,65 @@ describe.skipIf(!available)('compact review inbox, disposable PostgreSQL only',(
   for (const role of ['anon', 'authenticated']) for (const fn of ['admin_grouped_analysis_reviews(integer,date)', 'admin_apply_video_reviews(jsonb,text)'])
     expect(sql(`select has_function_privilege(${q(role)},${q('public.' + fn)},'execute');`)).toBe('f');
  });
+ it('counts only recent low-confidence and unscored decisions before paginating, while retaining older drafts', () => {
+  const recent = '2027-01-03T00:00:00Z', older = '2026-11-30T23:59:59Z';
+  const point = { text: 'AeroBox uses a quiet focus setting.', evidenceQuote: 'AeroBox uses a quiet focus setting.' };
+  const pointHash = createHash('sha256').update(point.text).digest('hex');
+  const fixtureDates: string[] = [];
+  const add = (kind: 'keyword' | 'recap', created: string, provenance: object, proposal: object = { label: 'AeroBox', kind: 'product' }) => {
+    const id = json(`insert into public.admin_analysis_reviews(user_id,update_id,source_id,content_hash,kind,dedupe_key,source_snapshot,proposal,provenance,reason)
+      values(${q(owner)},'review-video','review-source',${q(hash)},${q(kind)},gen_random_uuid()::text,${j(record)},${j(proposal)},${j(provenance)},'Fixture') returning to_jsonb(id);`);
+    fixtureDates.push(`(${q(id)}::uuid,${q(created)}::timestamptz)`);
+    return id;
+  };
+  const old = add('keyword', older, { origin: 'automatic_content' });
+  const earlierChecked = add('keyword', '2026-12-03T00:00:00Z', { origin: 'automatic_content', confidencePercent: 49 });
+  const checker = 'openai/gpt-6.1-sol-pro', sourceRevision = 'a'.repeat(64), requestHash = 'b'.repeat(64);
+  const callKey = 'keyword-learning:v1:owner-queue-check';
+  const sessionId = sql(`insert into public.keyword_learning_sessions(user_id,state,sources,models,maximum_usd,max_calls,expires_at)
+    values(${q(owner)},'released',${j([{ ordinal: 1, updateId: record.id, sourceHash: hash, sourceRevision }])},
+      array[${q(checker)}],.1,1,now()+interval '1 hour') returning id;`);
+  const callId = sql(`insert into public.reader_content_analysis_calls(user_id,call_key,lease_token,model,source_revision,maximum_usd,state,actual_usd,provider_id,request_hash)
+    values(${q(owner)},${q(callKey)},gen_random_uuid(),${q(checker)},${q(hash)},.1,'settled',.004,'fixture-owner-queue',${q(requestHash)}) returning id;`);
+  sql(`insert into public.keyword_learning_requests(session_id,call_key,source_ordinal,source_hash,request_hash,request_payload,call_id,completed)
+    values(${q(sessionId)},${q(callKey)},1,${q(hash)},${q(requestHash)},
+      ${j({ originalKey: 'automatic-video:v1:keywords:combined-v1:check', request: { role: 'checker' } })},${q(callId)},true);`);
+  const savedCheck = { origin: 'automatic_content', sessionId, sourceRevision, callKeys: [callKey] };
+  const checkedUnscored = add('keyword', '2026-12-03T00:00:00Z', savedCheck);
+  const unrelatedCheck = add('keyword', older, { ...savedCheck, callKeys: ['keyword-learning:v1:another-call'] });
+  const unsure = add('keyword', recent, { confidencePercent: 49 });
+  const unscored = add('keyword', recent, {});
+  add('keyword', recent, { confidencePercent: 50 });
+  add('keyword', recent, { confidencePercent: 100 });
+  add('recap', recent, {}, {});
+  add('recap', recent, {}, { highlights: [] });
+  const findings = (confidencePercent: number) => ({ findings: [{ textHash: pointHash, quoteHash: pointHash, confidencePercent }] });
+  const recap = add('recap', recent, findings(35), { highlights: [point] });
+  add('recap', recent, findings(100), { highlights: [point] });
+  const unmatched = add('recap', recent, findings(100), { highlights: [{ ...point, text: point.text + ' Another detail.' }] });
+  // The insert trigger assigns today's timestamp. Backdate only these disposable fixtures.
+  sql(`begin;
+    alter table public.admin_analysis_reviews disable trigger admin_analysis_review_evidence_immutable;
+    update public.admin_analysis_reviews r set created_at = fixture.created_at
+      from (values ${fixtureDates.join(',')}) fixture(id, created_at) where r.id = fixture.id;
+    alter table public.admin_analysis_reviews enable trigger admin_analysis_review_evidence_immutable;
+    commit;`);
+  const queue = (scope: string, page = 0, day: string | null = null) =>
+    json(`select public.admin_grouped_analysis_reviews_scoped(${page},${day ? q(day) : 'null'},${q(scope)});`);
+  const ids = (page: { reviews: Array<{ id: string }> }) => page.reviews.map(review => review.id).sort();
+  const decision = queue('decision');
+  expect(decision).toMatchObject({ total: 6, groupTotal: 1, pageSize: 6 });
+  expect(ids(decision)).toEqual([earlierChecked, checkedUnscored, unsure, unscored, recap, unmatched].sort());
+  expect(ids(queue('decision', 0, '2027-01-03'))).toEqual([unsure, unscored, recap, unmatched].sort());
+  expect(queue('decision', 1)).toMatchObject({ total: 6, groupTotal: 1, reviews: [] });
+  expect(queue('decision', 0, '2026-11-30').total).toBe(0);
+  expect(ids(queue('older'))).toEqual([old, unrelatedCheck].sort());
+  expect(queue('older', 0, '2026-12-03').total).toBe(0);
+  expect(json('select public.admin_grouped_analysis_reviews(0);').total).toBe(13);
+  for (const role of ['anon', 'authenticated']) {
+    expect(sql(`select has_function_privilege('${role}','public.admin_grouped_analysis_reviews_scoped(integer,date,text)','execute');`)).toBe('f');
+  }
+ });
  it('approves or edits a literal keyword atomically through the durable old review decisions',()=>{
   const r=row(),out=decide(r,'approve',{label:'AeroBox',kind:'brand'});expect(out.published).toBe(true);expect(out.record.proposal).toEqual(r.proposal);expect(out.record.resolved).toEqual({label:'AeroBox',kind:'brand'});
   expect(source().videoKeywords).toEqual([{label:'AeroBox',ranges:[]}]);expect(source().videoHighlights).toEqual(record.videoHighlights);expect(source().processing.keywords).toBe('review');
