@@ -41,6 +41,7 @@ At 21:05:50 UTC, nine native five-minute briefing frames had completed, with zer
 | Local date and cutoff | Native frame and epoch | Reader snapshot and coverage | Usefulness |
 | --- | --- | --- | --- |
 | 3 December, 08:00 Europe/Berlin | `cron:daily-briefing:15:5987604` completed at 07:00:58.425 UTC on `e14f6eb` | Owner-only snapshot saved at 07:00:58.217 UTC, awaiting review. 0 topics, 0 updates, 0/39 sources fully checked. | On-time delivery. No approved findings or published recap. |
+| 4 December, 08:00 Europe/Berlin | `cron:daily-briefing:26:5987892` completed at 07:01:25.237 UTC on `9424b4f` | Owner-only snapshot saved at 07:01:24.886 UTC, awaiting review. 0 topics, 0 topic citations, and 2 original links in All updates. | On-time delivery. Both updates awaited review. |
 
 ### 3 December readback
 
@@ -67,6 +68,13 @@ At 09:42 UTC on 3 December, a signed-in owner check on `55bb958` returned HTTP 2
 
 With coverage expanded, the page, recap panel, toolbar and coverage box all fit both widths without horizontal overflow. The read-only check used a single-use 240-second owner ticket, confirmed the isolated QA session was revoked, and observed zero app write requests.
 
+### 4 December readback
+
+- Both Workers served `9424b4f` at 100%, with daily briefing enabled. The native checkpoint `144750483824` was complete. At readback, Cloudflare was active and unpaused on epoch 26, health returned HTTP 200, and queued, running and expired-running counts were all zero.
+- The natural frame started at 07:00:53.851 UTC. The sole enrolled reader’s job was claimed at 07:01:22.592 UTC and finished within the same frame. The saved snapshot matched the job ID, the 4 December logical date and the exact 07:00 UTC cutoff. It had no publication timestamp or saved failure. The later enrollment floor at 2 December 20:10:29.206 UTC superseded the 72-hour floor of 1 December 07:00 UTC. Both updates met it.
+- The saved coverage reported 0 of 39 fully checked sources, comprising three partial and 18 blocked YouTube sources and 18 unknown sources across X and Instagram. Two sources had updates awaiting review. The live owner layout at 1440 px and 390 px was unavailable because an existing signed-in session could not be accessed.
+- In the 24 hourly slots ending at 07:00 UTC, 23 completed. The 21:00 UTC slot on 3 December had no frame during the checked release pause. The prior 19:00 UTC pilot archived four transcripts. The post-reset cohort readback found zero unattended drafts. Two regular uploads had drafts from the owner’s manual backfill, and two uploads were held for unknown format with Shorts hidden.
+
 Use the native five-minute frame key and processing timestamps, the enrolled reader’s exact logical date and cutoff, and the shared job/snapshot ID when recording each result. A quiet day needs at least one followed source, complete checks, and zero updates. Awaiting-review and failed snapshots remain visible with their source coverage and no publication timestamp. A ready or partial published recap needs source-bound evidence and original links for each of its one to five topics. Record missing or late dates explicitly.
 
-Flow 9’s 72-hour observation begins when lane TA’s flows 3 and 4 are live. An awaiting-review or failed snapshot proves transport only if the scheduled frame and snapshot match and meet the deadline. The prior [#60 plan](https://github.com/raduvlad92/recap/pull/60) contains the separate paid-scope assumptions. This pilot does not require that paid scope for delivery.
+Flow 9’s 72-hour observation starts at the verified live time of the first checked release that automatically carries forward the existing recurring scope and budget envelope without manual reattachment. The clock was pending at the 4 December cutoff. The current scope was active, and #86 was still awaiting release. An on-time awaiting-review snapshot verifies delivery while the approved-topic count remains zero. The prior [#60 plan](https://github.com/raduvlad92/recap/pull/60) contains the separate paid-scope assumptions.
