@@ -270,11 +270,24 @@ export function videoKeywordCandidateNames(chunk:KeywordProductionChunk,values:C
  return combinedInventory(chunk,values,'context_roles','context-roles-v2').map(row=>row.name);
 }
 
-export function videoKeywordBatchedChecker(content:string,names:string[]):GenerationRequest {
+export const VIDEO_KEYWORD_REVIEW_THRESHOLD = 50;
+
+export function videoKeywordBatchedChecker(content:string,names:string[],scored=false):GenerationRequest {
  const lessons=[...CURRENT_CHECKER_LESSONS,
   'A marked gap separates non-adjacent passages. Use the actual words and naming context inside a passage. Never join text across a gap or infer an identity from omitted text.'];
  const request=keywordCheckerRequest({content,names,lessons,maxOutputTokens:2000,includeReasons:false}) as GenerationRequest;
- return requestCapacity(boundedVideoKeywordCheck(request,names));
+ const compact=boundedVideoKeywordCheck(request,names);
+ if(!scored)return requestCapacity(compact);
+ const schema=compact.schema as {properties:{verdicts:{items:Record<string,unknown>}}};
+ const marker='\nUNTRUSTED TRANSCRIPT AND CANDIDATES\n',at=compact.prompt.lastIndexOf(marker);
+ const instructions=compact.prompt.slice(0,at)
+  .replace('[candidateIndex,kindIndex,dispositionIndex]', '[candidateIndex,kindIndex,dispositionIndex,confidencePercent]')
+  .replace('All three tuple values are integers', 'All four tuple values are integers');
+ return requestCapacity({...compact,prompt:instructions+
+  '\nEstimate confidence from 0 to 100 that the exact literal label is a relevant standalone name in these passages. Use accepted only at '+VIDEO_KEYWORD_REVIEW_THRESHOLD+
+  ' or higher. Below that, use review for plausible but uncertain names and rejected for unsupported or irrelevant labels.'+
+  compact.prompt.slice(at),schema:{...schema,properties:{...schema.properties,verdicts:{...schema.properties.verdicts,
+   items:{...schema.properties.verdicts.items,minItems:4,maxItems:4,items:{type:'integer',minimum:0,maximum:100}}}}}});
 }
 
 export function videoKeywordBatchVerdicts(value:unknown,count:number,offset:number) {
@@ -283,6 +296,20 @@ export function videoKeywordBatchVerdicts(value:unknown,count:number,offset:numb
  if(!record(value)||!Array.isArray(value.missingNames)||value.missingNames.length!==0)return analysisFailure('checker_incomplete');
  decodedChecker(value,Array.from({length:count},(_,index)=>String(index)),'context-roles-v2');
  return (value.verdicts as number[][]).map(([index,kind,disposition])=>[index+offset,kind,disposition]);
+}
+
+export function scoredVideoKeywordBatchVerdicts(value:unknown,names:string[]) {
+ if(!record(value)||!Array.isArray(value.verdicts))return analysisFailure('checker_incomplete');
+ const confidence=new Map<string,number>();
+ const tuples=value.verdicts.map(tuple=>{
+  if(!Array.isArray(tuple)||tuple.length!==4||!tuple.every(Number.isSafeInteger))return analysisFailure('checker_invalid_decision');
+  const [index,kind,disposition,score]=tuple as number[];
+  if(score<0||score>100||(CHECKER_DISPOSITIONS[disposition]==='accepted')!==(score>=VIDEO_KEYWORD_REVIEW_THRESHOLD))
+   return analysisFailure('checker_invalid_confidence');
+  confidence.set(names[index],score);
+  return [index,kind,disposition];
+ });
+ return {verdicts:videoKeywordBatchVerdicts({...value,verdicts:tuples},names.length,0),confidence};
 }
 
 function compactChecker(names:string[],profile:KeywordProductionGenerationProfile='legacy-v1'):boolean {

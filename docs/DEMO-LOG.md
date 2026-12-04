@@ -1,5 +1,9 @@
 # Demo and evidence log
 
+## 4 December 2026 · Backfill keyword approval
+
+The owner authorized automatic approval of confident keywords. Across the 14-video backfill, 193 accepted literal keywords were published and read back at their original caption revisions. One uncertain keyword remains pending. Earlier drafts carried categorical verdicts. The backfill approval required no model or collection calls.
+
 ## 3 December 2026 · First scheduled automatic drafts
 
 Both Workers served `1a16b54` at 100%, with checkpoint `144261683291` complete. The checked scope reattached at epoch 21, and the 13:00 UTC collection frame finished without errors. The ordinary catch-up delivered two checked takeaways and 45 exact keyword drafts to private review. It settled $0.91, leaving less headroom than the next reservation requires in today's pilot limit. All storage gates passed. [Release and replay evidence](tech/VIDEO-DRAFT-GROUNDING-2026-12-02.md#takeaway-priority-and-checker-cost-3-december-2026)
