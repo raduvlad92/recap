@@ -1,5 +1,11 @@
 # Demo and evidence log
 
+## 4 December 2026 · Backfill keyword approval
+
+The owner authorized automatic approval of confident keywords. Across the 14-video backfill, 193 accepted literal keywords were published and read back at their original caption revisions. One uncertain keyword remains pending. Earlier drafts carried categorical verdicts. The backfill approval required no model or collection calls.
+
+Migration `20261204010456` was applied and verified on serving release `ba13a18`. Its SHA-256 is `4e3124449af277dca88e8f53b54c8d69bbac685aeb6d3bb9346902284e69d1cc`. The pilot now publishes accepted keywords from existing categorical checker sessions. The numeric checker needs the checked Worker release. [Release PR](https://github.com/raduvlad92/recap/pull/97)
+
 ## 4 December 2026 · Admin review queue timeout recovery
 
 The database recorded two statement timeouts on the grouped review route. A rolled-back comparison over the live queue matched the full-queue and date-filtered JSON. The targeted PostgreSQL 17 and handler suites passed 129 tests. The applied migration journal retained one statement with SHA-256 `7f8069f146f39e5e104aac64cb851d182d0cd4dfe9ba0a751863ea3bea115020`. All 4,413 saved review snapshots had projected labels, and ordinary reader and anonymous roles could not read them. Authenticated API verification loaded the full queue in 2.88 seconds and all 129 backfill drafts across the three date-filtered pages. The isolated verification session was revoked. No model or collection run was started. [Delivery record](https://github.com/raduvlad92/recap/pull/96)

@@ -1,5 +1,9 @@
 # Decisions and interview
 
+## 4 December 2026 — review keywords below 50% confidence
+
+The owner wants uncertain keywords in the review queue. The YouTube pilot can publish a literal, source-checked keyword when the checker accepts it with confidence of at least 50%. A plausible keyword below 50% goes to private review. The checker estimates confidence. Its scores are not calibrated probabilities. Existing checker verdicts carry their original accepted or uncertain status without a numeric score. Takeaways still require review.
+
 ## 3 December 2026 — process takeaways before keywords and reduce checker calls
 
 The pilot keeps its existing spending ceilings. A video's keyword task waits for its takeaway task to reach a terminal outcome, and the pilot claims eligible takeaways ahead of keywords. The cost target is $0.15 per video. Batch exact-cited keyword candidates into one strict checker request. Check each takeaway against the context of its cited passage and preserve the original-transcript veto. Replay all seven saved videos and compare the 45 keyword drafts awaiting review before requesting release. [Offline cost and retention replay](tech/VIDEO-DRAFT-GROUNDING-2026-12-02.md#takeaway-priority-and-checker-cost-3-december-2026)

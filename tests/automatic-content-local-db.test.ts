@@ -139,6 +139,36 @@ describe.skipIf(!available)('automatic new-content drafts, disposable PostgreSQL
   finish(second,null,'analysis_daily_budget_exhausted');
   expect(pilotClaim()).toEqual({claimed:false});
  });
+ it('publishes the 50 percent pilot keyword and keeps the 49 percent keyword in review',()=>{
+  installPilot();pilotSync();
+  finish(pilotClaim(),null,'automatic_recap_empty_requires_review');
+  const task=pilotClaim();
+  const call=json(reserveStatement(task,'scored','automatic-video:v1:keywords:scored-v1:check')
+   .replace('"role":"extractor"','"role":"checker"'));
+  settle(task,call);
+  const proposals=[
+   {label:'AeroBox Plus',kind:'product',reason:'The AI checker accepted this literal mention.',confidencePercent:50},
+   {label:'quiet focus',kind:'technology',reason:'The AI checker estimated 49% confidence.',confidencePercent:49},
+  ];
+  expect(()=>finish(task,keyword([call.call.call_key],[{...proposals[0],confidencePercent:49}]))).toThrow(/Invalid keyword confidence/);
+  expect(finish(task,keyword([call.call.call_key],proposals))).toEqual({state:'review',reviewCount:1,autoApprovedCount:1});
+  expect(source().videoKeywords).toEqual([{label:'AeroBox Plus',ranges:[]}]);
+  expect(json(`select jsonb_agg(jsonb_build_object('status',status,'confidence',provenance->'confidencePercent') order by status)
+   from public.admin_analysis_reviews;`)).toEqual([{status:'approved',confidence:50},{status:'pending',confidence:49}]);
+  expect(json(`select details->'manualSourceReview' from public.admin_audit_events where
+   action='analysis.review.approved' and admin_id='system:keyword-confidence';`)).toBe(false);
+ });
+ it('finishes an older pilot keyword session using the saved checker disposition',()=>{
+  installPilot();pilotSync();
+  finish(pilotClaim(),null,'automatic_recap_empty_requires_review');
+  const task=pilotClaim();
+  const call=reserve(task,'legacy-checker','automatic-video:v1:keywords:combined-v1:check');
+  settle(task,call);
+  expect(finish(task,keyword([call.call.call_key],[{label:'AeroBox Plus',kind:'product',
+   reason:'The AI checker accepted this literal mention. Your approval is required.'}])))
+   .toEqual({state:'review',reviewCount:0,autoApprovedCount:1});
+  expect(service(`select provenance ? 'confidencePercent' from public.admin_analysis_reviews;`)).toBe('f');
+ });
  it('serializes competing scoped reservations against the same daily budget',async()=>{
   installPilot();addVideo('second-pilot-video');pilotSync();
   const first=pilotClaim(),second=pilotClaim();

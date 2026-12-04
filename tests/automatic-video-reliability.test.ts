@@ -143,6 +143,22 @@ describe('automatic video analysis without paid calls', () => {
   expect(check).toHaveBeenCalledOnce();
   expect(output.proposals?.map(row=>row.label)).toEqual(['Alderbox','BrambleDock']);
  });
+ it('carries real checker scores and rejects verdicts inconsistent with the cutoff', async()=>{
+  const content='Alderbox was announced. BrambleDock is shipping.';
+  const run=(acceptedScore:number)=>generateAutomaticContent(claim(content,'keywords'),async input=>{
+   expect(input.originalKey).toContain('keywords:scored-v1:');
+   if(input.request.role!=='checker')return settled({names:['Alderbox','BrambleDock'],uncertainNames:[]});
+   const {candidates}=JSON.parse(input.request.prompt.slice(input.request.prompt.lastIndexOf('\n')+1));
+   return settled({readComplete:true,verdicts:candidates.map(({candidateIndex,name}:{candidateIndex:number;name:string})=>
+    name==='Alderbox'?[candidateIndex,0,0,acceptedScore]:name==='BrambleDock'?[candidateIndex,0,1,49]:[candidateIndex,0,2,0]),missingNames:[]});
+  },undefined,{combinedVideoKeywords:true,scoredVideoKeywords:true});
+  const result=await run(50);
+  expect(result.proposals).toEqual(expect.arrayContaining([
+   expect.objectContaining({label:'Alderbox',confidencePercent:50}),
+   expect.objectContaining({label:'BrambleDock',confidencePercent:49}),
+  ]));
+  await expect(run(49)).rejects.toMatchObject({code:'checker_invalid_confidence'});
+ });
  it.each([
   ['the named subject', 'This is the Juniper gateway. It has a quad-core chip, more than you would expect in a typical router.',
    'The Juniper gateway has a quad-core chip.'],

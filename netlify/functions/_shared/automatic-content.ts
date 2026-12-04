@@ -8,11 +8,11 @@ import { analysisWorkerAuthorized } from './content-analysis';
 import { AnalysisError, analysisLimits, conservativeCallUsd, type GenerationRequest, type GenerationResult } from './content-analysis-model';
 import { analysisRuntimeEnv, VIDEO_CALL_PREFIX } from './content-analysis-runtime';
 import { createKeywordLearningHandler, type KeywordLearningInput } from './keyword-learning';
-import { analyzeProductionKeywords, KEYWORD_PRODUCTION_EXTRACTOR_MODEL, KEYWORD_PRODUCTION_CHECKER_MODEL, planKeywordProductionChunks } from './keyword-production';
+import { analyzeProductionKeywords, KEYWORD_PRODUCTION_EXTRACTOR_MODEL, KEYWORD_PRODUCTION_CHECKER_MODEL, planKeywordProductionChunks, VIDEO_KEYWORD_REVIEW_THRESHOLD } from './keyword-production';
 import { bindKeywordProductionCall, canonicalKeywordProductionJson } from './keyword-production-handler';
 import { publicHttpsUrl, runtimeEnv, type Env } from './security';
 import { hostRuntime } from './host-runtime';
-import { VIDEO_KEYWORD_BATCH_PLAN, videoKeywordOutput } from './automatic-video-keywords';
+import { VIDEO_KEYWORD_BATCH_PLAN, VIDEO_KEYWORD_SCORED_PLAN, videoKeywordOutput } from './automatic-video-keywords';
 import { bindVideoCall, runVideoCall, SettledVideoOutputError, videoRecovery } from './automatic-video-calls';
 import { groundVideoRecapPoint } from './video-recap-grounding';
 import { automaticVideoPilotStorageAllowed } from './automatic-video-pilot-storage';
@@ -26,7 +26,7 @@ export interface AutomaticContentTask {
 export interface AutomaticContentClaim {task:AutomaticContentTask;record:SourceUpdate;leaseToken:string}
 export interface AutomaticContentResult {
  kind:'keywords'|'recap'; callKeys:string[];
- proposals?:Array<{label:string;kind:string;reason:string}>;
+ proposals?:Array<{label:string;kind:string;reason:string;confidencePercent?:number}>;
  proposal?:{highlights:RecapPoint[]};reason?:string;
 }
 export interface AutomaticContentStore {
@@ -659,7 +659,9 @@ export async function generateAutomaticContent(claim:AutomaticContentClaim,call:
   return {kind:'recap',callKeys,proposal:{highlights:recap.highlights},reason:recap.reason};
  }
  if(claim.task.task!=='keywords')return fail('automatic_content_invalid_task');
- const output=video?await videoKeywordOutput(claim.record,{sessionId:claim.task.session_id,sourceOrdinal:1,sourceHash:claim.task.content_hash},run,options.combinedVideoKeywords):await analyzeProductionKeywords(claim.record,productionCall=>run(bindKeywordProductionCall(claim.task.session_id,1,claim.task.content_hash,productionCall) as KeywordLearningInput),undefined,'context-roles-v2');
+ const keywordVideo=video?await videoKeywordOutput(claim.record,{sessionId:claim.task.session_id,sourceOrdinal:1,sourceHash:claim.task.content_hash},
+  run,options.combinedVideoKeywords,options.scoredVideoKeywords):undefined;
+ const output=keywordVideo?.output??await analyzeProductionKeywords(claim.record,productionCall=>run(bindKeywordProductionCall(claim.task.session_id,1,claim.task.content_hash,productionCall) as KeywordLearningInput),undefined,'context-roles-v2');
  if(video){
   const supported=(rows:unknown)=>Array.isArray(rows)?rows.filter(row=>{
    if(!object(row)||typeof row.label!=='string'||typeof row.evidenceQuote!=='string'||typeof row.start!=='number'||typeof row.end!=='number'
@@ -668,10 +670,20 @@ export async function generateAutomaticContent(claim:AutomaticContentClaim,call:
    return !claim.record.contentProvenance||claim.record.contentProvenance.parts.some(part=>part.kind!=='translation'&&part.text.includes(quote));
   }):[];
   const ranked=(rows:unknown)=>supported(rows).sort((a,b)=>b.occurrenceCount-a.occurrenceCount||a.start-b.start);
-  const proposals=[...ranked(output.evidence.accepted),...ranked(output.pending)].slice(0,15).map(row=>({
-   label:row.label,kind:legacyKind(row.kind),
-   reason:(row.disposition==='accepted'?'The AI checker accepted this literal mention. Your approval is required.':'The AI checker was uncertain about this literal mention. Verify its naming role.'),
-  }));
+  const proposals=[...ranked(output.evidence.accepted),...ranked(output.pending)].flatMap(row=>{
+   const accepted=row.disposition==='accepted';
+   let confidencePercent: number | undefined;
+   if(keywordVideo?.confidence){
+    const scores=(row.literalForms as Array<{label:string}>).map(form=>keywordVideo.confidence!.get(form.label));
+    if(!scores.length||scores.some(score=>score===undefined))return [];
+    confidencePercent=Math.min(...scores as number[]);
+    if(accepted!==(confidencePercent>=VIDEO_KEYWORD_REVIEW_THRESHOLD))return [];
+   }
+   return [{label:row.label,kind:legacyKind(row.kind),...(confidencePercent===undefined?{}:{confidencePercent}),
+    reason:accepted?(confidencePercent===undefined?'The AI checker accepted this literal mention. Your approval is required.':'The AI checker accepted this literal mention.'):confidencePercent===undefined
+     ?'The AI checker was uncertain about this literal mention. Verify its naming role.'
+     :`The AI checker estimated ${confidencePercent}% confidence in this literal mention. Verify its naming role.`}];
+  }).slice(0,15);
   if(!proposals.length)return fail('empty_keyword_inventory_requires_manual_review');
   return {kind:'keywords',callKeys,proposals};
  }
@@ -732,17 +744,21 @@ export function createAutomaticContentWorker(overrides:Partial<WorkerDependencie
    const claim=await store.claim();if(!claim)break;
    try{
     let legacyVideoSession=false;
-    let combinedVideoKeywords=!!pilotRelease;
+    let combinedVideoKeywords=!!pilotRelease,scoredVideoKeywords=!!pilotRelease;
     if(db&&claim.task.task==='keywords'&&claim.record.format==='video'&&claim.record.contentKind==='transcript'&&(claim.task.lease_claims??0)>1){
      const history=await db.from('keyword_learning_requests').select('request_payload').eq('session_id',claim.task.session_id).order('created_at',{ascending:true}).limit(1);
      if(history.error)return fail('automatic_content_storage_conflict');
      const previous=history.data?.[0]?.request_payload;
      legacyVideoSession=!!previous&&!(typeof previous.originalKey==='string'&&previous.originalKey.startsWith(VIDEO_CALL_PREFIX));
-     if(previous)combinedVideoKeywords=previous.originalKey?.startsWith(VIDEO_CALL_PREFIX+VIDEO_KEYWORD_BATCH_PLAN)===true;
+     if(previous){
+      scoredVideoKeywords=previous.originalKey?.startsWith(VIDEO_CALL_PREFIX+VIDEO_KEYWORD_SCORED_PLAN)===true;
+      combinedVideoKeywords=scoredVideoKeywords||previous.originalKey?.startsWith(VIDEO_CALL_PREFIX+VIDEO_KEYWORD_BATCH_PLAN)===true;
+     }
     }
     const admission=()=>overrides.recapAdmission?overrides.recapAdmission(claim):db?readRecapCorrectionAdmission(db,claim,now):Promise.resolve(null);
-    const result=await generateAutomaticContent(claim,call,()=>{if(now()>deadline-130_000)return fail('automatic_worker_yield');},{legacyVideoSession,combinedVideoKeywords,...(overrides.recapAdmission||db?{baseAdmission:admission}:{}),correctionAdmission:()=>overrides.correctionAdmission?overrides.correctionAdmission(claim):admission(),...(db?{videoBudget:()=>readVideoRecapBudget(db,claim,!!pilotRelease)}:{})});
-    await store.finish(claim,result);stats.queuedForReview++;
+    const result=await generateAutomaticContent(claim,call,()=>{if(now()>deadline-130_000)return fail('automatic_worker_yield');},{legacyVideoSession,combinedVideoKeywords,scoredVideoKeywords,...(overrides.recapAdmission||db?{baseAdmission:admission}:{}),correctionAdmission:()=>overrides.correctionAdmission?overrides.correctionAdmission(claim):admission(),...(db?{videoBudget:()=>readVideoRecapBudget(db,claim,!!pilotRelease)}:{})});
+    const saved=await store.finish(claim,result);
+    if(!object(saved)||saved.reviewCount!==0)stats.queuedForReview++;
    }catch(error){
     const code=errorCode(error);
     await store.finish(claim,null,code);

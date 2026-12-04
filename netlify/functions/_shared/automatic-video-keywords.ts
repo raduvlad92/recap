@@ -4,13 +4,14 @@ import type { KeywordLearningInput } from './keyword-learning';
 import { bindVideoCall, runVideoCall, SettledVideoOutputError, videoRecovery, type VideoGeneration } from './automatic-video-calls';
 import { planKeywordProductionChunks, keywordProductionExtractionCalls, keywordProductionCheckerCall, finalizeKeywordProductionChunk,
  mergeKeywordProductionChunks, videoKeywordCandidateCount, videoKeywordCandidateNames, videoKeywordBatchedChecker, videoKeywordBatchVerdicts,
- KEYWORD_PRODUCTION_CHECKER_MODEL } from './keyword-production';
+ scoredVideoKeywordBatchVerdicts, KEYWORD_PRODUCTION_CHECKER_MODEL } from './keyword-production';
 import { createKeywordProductionOccurrenceFinder } from './keyword-production-occurrences';
 
 const profile = 'context-roles-v2';
 const batchSize = 32;
 const combinedSize = 56;
 export const VIDEO_KEYWORD_BATCH_PLAN = 'keywords:combined-v1:';
+export const VIDEO_KEYWORD_SCORED_PLAN = 'keywords:scored-v1:';
 
 function inventoryRequest(request: GenerationRequest, names: number, uncertain: number): GenerationRequest {
  const schema = request.schema as { properties: Record<'names' | 'uncertainNames', Record<string, unknown>> };
@@ -28,13 +29,16 @@ function inventoryRequest(request: GenerationRequest, names: number, uncertain: 
  };
 }
 
-export async function videoKeywordOutput(record: SourceUpdate, scope: Pick<KeywordLearningInput, 'sessionId' | 'sourceOrdinal' | 'sourceHash'>, run: VideoGeneration, combined=false) {
+export async function videoKeywordOutput(record: SourceUpdate, scope: Pick<KeywordLearningInput, 'sessionId' | 'sourceOrdinal' | 'sourceHash'>, run: VideoGeneration, combined=false, scored=false) {
  const chunks=planKeywordProductionChunks(record,profile);
  const results = [];
  const drafts=[];
+ const useCombinedChecker=combined||scored;
+ const plan = scored ? VIDEO_KEYWORD_SCORED_PLAN : combined ? VIDEO_KEYWORD_BATCH_PLAN : 'keywords:';
+ let confidence: Map<string,number> | undefined;
  for (const chunk of chunks) {
   const extract = async (step: ReturnType<typeof keywordProductionExtractionCalls>[number]) => {
-   const stage = (combined?VIDEO_KEYWORD_BATCH_PLAN:'keywords:') + step.step + ':' + chunk.index;
+   const stage = plan + step.step + ':' + chunk.index;
    const input = bindVideoCall(scope, stage, step.model, inventoryRequest(step.request, 30, 8));
    let result;
    let names = 30, uncertain = 8;
@@ -52,7 +56,7 @@ export async function videoKeywordOutput(record: SourceUpdate, scope: Pick<Keywo
   };
   const [directCall, roleCall] = keywordProductionExtractionCalls(record, chunk, undefined, profile);
   const values = { direct: await extract(directCall), type_sweep: await extract(roleCall) };
-  if(combined){
+  if(useCombinedChecker){
    drafts.push({chunk,values,names:videoKeywordCandidateNames(chunk,values)});
    continue;
   }
@@ -76,7 +80,7 @@ export async function videoKeywordOutput(record: SourceUpdate, scope: Pick<Keywo
   }
   results.push(finalizeKeywordProductionChunk(record, chunk, { ...values, checker: { readComplete: true, verdicts, missingNames: [] } }, 'standard', undefined, profile));
  }
- if(combined){
+ if(useCombinedChecker){
   const content=record.content!;
   const occurrences=createKeywordProductionOccurrenceFinder(content);
   const ranked=[...new Set(drafts.flatMap(draft=>draft.names))].map(name=>({name,spans:occurrences(name)}))
@@ -100,10 +104,13 @@ export async function videoKeywordOutput(record: SourceUpdate, scope: Pick<Keywo
    return content.slice(start,end);
   }).join('\n[… omitted transcript text …]\n');
   const names=ranked.map(row=>row.name);
-  const request=videoKeywordBatchedChecker(evidence,names);
-  const input=bindVideoCall(scope,VIDEO_KEYWORD_BATCH_PLAN+'check',KEYWORD_PRODUCTION_CHECKER_MODEL,request);
+  const request=videoKeywordBatchedChecker(evidence,names,scored);
+  const input=bindVideoCall(scope,plan+'check',KEYWORD_PRODUCTION_CHECKER_MODEL,request);
   const result=await runVideoCall(input,run);
-  const checked=new Map(videoKeywordBatchVerdicts(result.value,names.length,0).map(([index,kind,disposition])=>[names[index],[kind,disposition]]));
+  const scoredResult=scored?scoredVideoKeywordBatchVerdicts(result.value,names):undefined;
+  confidence=scoredResult?.confidence;
+  const checked=new Map((scoredResult?.verdicts??videoKeywordBatchVerdicts(result.value,names.length,0))
+   .map(([index,kind,disposition])=>[names[index],[kind,disposition]]));
   for(const {chunk,values,names:proposed} of drafts){
    const eligible=proposed.filter(name=>checked.has(name));
    const verdicts=eligible.map((name,index)=>[index,...checked.get(name)!]);
@@ -111,5 +118,5 @@ export async function videoKeywordOutput(record: SourceUpdate, scope: Pick<Keywo
     'standard',undefined,profile,new Set(eligible)));
   }
  }
- return mergeKeywordProductionChunks(record, results, profile);
+ return {output:mergeKeywordProductionChunks(record, results, profile),confidence};
 }
