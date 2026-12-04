@@ -4,6 +4,10 @@
 
 The full review queue intermittently exceeded its database statement timeout while extracting source labels from large saved snapshots. Migration `20261204002412` is live and journaled. It projects the original title and URL into a private table and simplifies legacy review matching. A production-data rehearsal returned the same grouped results in 0.67 seconds versus 7.37 seconds. The signed-in production API returned HTTP 200 for the full queue and all three pages for December 3, including all 129 new backfill drafts. Publication still requires review. [Migration and regression checks](https://github.com/raduvlad92/recap/pull/96)
 
+## 4 December 2026 · Checked restoration candidate
+
+The December 4 release candidate adds checked carry-forward for the existing three-channel recurring YouTube pilot. The controller's PostgreSQL rehearsal tests a full release and a lost resume reply. The production 72-hour observation window starts after verified deployment and automatic restoration. [Release protocol](docs/tech/CLOUDFLARE-RELEASE-CONTROLLER.md#recurring-youtube-scope-restoration)
+
 ## Current production checkpoint · 3 December
 
 Private automatic drafts are live on `1a16b54`, epoch 21, for TechLinked, ShortCircuit and GamersNexus. The first catch-up settled $0.91. Five of seven attempted tasks produced two independently checked takeaways and 45 exact-cited keyword drafts for review. One keyword task reached its own cap and another is held at the UTC-day cap. The evening import and readbacks remain scheduled. The next candidate gives queued takeaways priority and reduces repeated checker context. [Proof and operating gates](docs/tech/VIDEO-DRAFT-GROUNDING-2026-12-02.md#checked-pilot-enablement-3-december-2026)
