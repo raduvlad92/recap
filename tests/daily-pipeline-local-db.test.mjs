@@ -4,6 +4,7 @@ import { journaledMigration } from '../scripts/cloudflare-release-migrations.mjs
 import { ReaderReleaseDb, jsonSql, quote, readerSources, sha256 } from './helpers/reader-release-db.mjs';
 
 const migration = '20261203132933_daily_pipeline_receipts.sql';
+const measurementMigration = '20261204072917_distinguish_pipeline_exclusions_and_keyword_lineage.sql';
 const migrations = new URL('../supabase/migrations/', import.meta.url);
 const release = 'a'.repeat(40);
 const day = new Date(Date.now() - 3 * 86_400_000).toISOString().slice(0,10);
@@ -47,6 +48,16 @@ describe('daily pipeline receipts on PostgreSQL 17', () => {
     expect(sql("select to_regclass('recap_internal.daily_pipeline_receipts') is null and not exists(select 1 from supabase_migrations.schema_migrations where version='20261203132933');")).toBe('t');
     sql(reviewed);
     expect(sql("select cardinality(statements),encode(sha256(convert_to(statements[1],'UTF8')),'hex') from supabase_migrations.schema_migrations where version='20261203132933';")).toBe('1|'+digest);
+    for (const file of readdirSync(migrations).filter(file => file.endsWith('.sql') && file > migration && file < measurementMigration).sort()) {
+      sql(readFileSync(new URL(file,migrations),'utf8'));
+    }
+    const measurementSource = readFileSync(new URL(measurementMigration,migrations),'utf8');
+    const measurementDigest = sha256(measurementSource);
+    const measurementReviewed = journaledMigration(measurementMigration,measurementSource,measurementDigest);
+    sql(measurementReviewed.replace(/\ncommit;\s*$/u,'\nrollback;\n'));
+    expect(sql("select position('format_eligible_if_regular' in pg_get_functiondef('recap_internal.measure_daily_pipeline(timestamptz,bigint,bigint)'::regprocedure))=0;")).toBe('t');
+    sql(measurementReviewed);
+    expect(sql("select cardinality(statements),encode(sha256(convert_to(statements[1],'UTF8')),'hex') from supabase_migrations.schema_migrations where version='20261204072917';")).toBe('1|'+measurementDigest);
     return sql;
   }
 
@@ -119,6 +130,15 @@ describe('daily pipeline receipts on PostgreSQL 17', () => {
     expect(JSON.parse(sql(measure(420_000_000,'null'))).failures).toContain('filesystem_storage');
   });
 
+  it('still fails when a natural hourly frame is absent', () => {
+    const sql = fixture();
+    pipeline(sql);
+    sql("delete from public.hosting_work where key=(select min(key) from public.hosting_work where kind='hourly-collection');");
+    expect(JSON.parse(sql(measure()))).toMatchObject({
+      failures:['hourly_collection'], hourly:{on_time:23,stuck:0},
+    });
+  });
+
   it('requires an exact bound RSS target in the archive and distinguishes absent analysis from explicit cap holds', () => {
     const sql = fixture();
     pipeline(sql);
@@ -130,6 +150,19 @@ describe('daily pipeline receipts on PostgreSQL 17', () => {
       select user_id,id,source_id,${q(sourceHash)},public.content_analysis_source_revision(record),${q(sourceHash)},record,kind,'blocked','analysis_daily_budget_exhausted'
       from public.reader_source_updates cross join (values('keywords'),('recap')) kind(kind);`);
     expect(JSON.parse(sql(measure()))).toMatchObject({ failures:[], analysis:{expected:2,tasks:2,capped:2,gaps:0} });
+  });
+
+  it('counts explicit format exclusions separately and still fails for an archive with a different eligibility gap', () => {
+    const sql = fixture();
+    pipeline(sql);
+    launched(sql);
+    archive(sql);
+    sql(`update public.reader_source_updates set record=jsonb_set(record,'{videoFormat,kind}','"unknown"');`);
+    expect(JSON.parse(sql(measure()))).toMatchObject({ failures:[], analysis:{expected:0,gaps:0,ineligible:1,unhandled:0} });
+    sql(`update public.reader_workspaces set state=jsonb_set(state,'{followedSourceIds}','[]');`);
+    expect(JSON.parse(sql(measure()))).toMatchObject({
+      failures:['analysis_tasks'], analysis:{expected:0,gaps:0,ineligible:0,unhandled:1},
+    });
   });
 
   it('deduplicates checker retries, measures kept claims against bound inputs and checks original keyword literals', () => {
@@ -168,9 +201,35 @@ describe('daily pipeline receipts on PostgreSQL 17', () => {
           'Fixture original review',${j({sessionId:session})} from public.reader_source_updates;`);
     }
     expect(JSON.parse(sql(measure()))).toMatchObject({ failures:['checker_pass_rate'],
-      checker:{checked:2,passed:1,kept:1,pass_percent:50}, keywords:{expected:1,drafts:1,exact:1} });
+      checker:{checked:2,passed:1,kept:1,pass_percent:50},
+      keywords:{expected:1,drafts:1,exact:1,missing:0,lineage:{pilot:1,backfill:0,other:0}} });
     sql(`delete from public.admin_analysis_reviews where kind='keyword';`);
-    expect(JSON.parse(sql(measure())).failures).toEqual(['checker_pass_rate','keyword_citations']);
+    const addKeyword = (key, label, snapshot = 'record') => sql(`
+      insert into public.admin_analysis_reviews(user_id,update_id,source_id,content_hash,kind,dedupe_key,source_snapshot,proposal,reason)
+        select user_id,id,source_id,${q(sourceHash)},'keyword',${q(key)},${snapshot},${j({label,kind:'product'})},
+          'Fixture original review' from public.reader_source_updates;`);
+    addKeyword('video-backfill-20261204:stale-caption', 'AeroBox',
+      `record || '{"transcriptSegments":[{"startSeconds":1,"text":"Different timing"}]}'::jsonb`);
+    expect(JSON.parse(sql(measure()))).toMatchObject({
+      failures:['checker_pass_rate','keyword_citations'], keywords:{expected:1,drafts:0,exact:0,missing:1},
+    });
+    addKeyword('video-backfill-20261204:current-caption', 'AeroBox');
+    expect(JSON.parse(sql(measure()))).toMatchObject({
+      failures:['checker_pass_rate'], keywords:{expected:1,drafts:1,exact:1,missing:0,lineage:{pilot:0,backfill:1,other:0}},
+    });
+    addKeyword('other-session:duplicate-current-caption', 'AeroBox');
+    sql(`update public.automatic_content_tasks set review_count=2 where task='keywords';`);
+    expect(JSON.parse(sql(measure()))).toMatchObject({
+      failures:['checker_pass_rate','keyword_citations'], keywords:{expected:2,drafts:2,exact:2,missing:1},
+    });
+    sql(`update public.automatic_content_tasks set review_count=0 where task='keywords';`);
+    expect(JSON.parse(sql(measure()))).toMatchObject({
+      failures:['checker_pass_rate'], keywords:{expected:0,drafts:2,exact:2,missing:0},
+    });
+    addKeyword('video-backfill-20261204:inexact-label', 'AEROBOX');
+    expect(JSON.parse(sql(measure()))).toMatchObject({
+      failures:['checker_pass_rate','keyword_citations'], keywords:{expected:0,drafts:3,exact:2,missing:0},
+    });
   });
 
   it('keeps receipt data and write/read functions private, and reports missing or failed phases without receipt contents', () => {
@@ -178,6 +237,7 @@ describe('daily pipeline receipts on PostgreSQL 17', () => {
     expect(() => sql('set role anon; select public.read_daily_pipeline_health();')).toThrow(/42501/);
     expect(() => sql('set role authenticated; select public.record_daily_pipeline_check(18,null,now(),null,null);')).toThrow(/42501/);
     expect(() => sql('set role service_role; select * from recap_internal.daily_pipeline_receipts;')).toThrow(/42501/);
+    expect(() => sql('set role service_role; ' + measure())).toThrow(/42501/);
     expect(() => sql('set role service_role; select public.record_daily_pipeline_check(18,null,null,null,null);')).toThrow(/PT400/);
     expect(JSON.parse(sql('set role service_role; select public.read_daily_pipeline_health();'))).toEqual({status:'degraded',failingChecks:['receipt_missing']});
     const health = () => JSON.parse(sql('set role service_role; select public.read_daily_pipeline_health();'));
