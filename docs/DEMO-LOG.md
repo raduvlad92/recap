@@ -4,6 +4,8 @@
 
 The owner authorized automatic approval of confident keywords. Across the 14-video backfill, 193 accepted literal keywords were published and read back at their original caption revisions. One uncertain keyword remains pending. Earlier drafts carried categorical verdicts. The backfill approval required no model or collection calls.
 
+Migration `20261204010456` was applied and verified on serving release `ba13a18`. Its SHA-256 is `4e3124449af277dca88e8f53b54c8d69bbac685aeb6d3bb9346902284e69d1cc`. The pilot now publishes accepted keywords from existing categorical checker sessions. The numeric checker needs the checked Worker release. [Release PR](https://github.com/raduvlad92/recap/pull/97)
+
 ## 3 December 2026 · First scheduled automatic drafts
 
 Both Workers served `1a16b54` at 100%, with checkpoint `144261683291` complete. The checked scope reattached at epoch 21, and the 13:00 UTC collection frame finished without errors. The ordinary catch-up delivered two checked takeaways and 45 exact keyword drafts to private review. It settled $0.91, leaving less headroom than the next reservation requires in today's pilot limit. All storage gates passed. [Release and replay evidence](tech/VIDEO-DRAFT-GROUNDING-2026-12-02.md#takeaway-priority-and-checker-cost-3-december-2026)
