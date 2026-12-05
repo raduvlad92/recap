@@ -1,0 +1,48 @@
+# Pipeline v2
+
+Independent services that collect YouTube videos and turn them into checked takeaways and keywords. Design and rules: [docs/pipeline/DESIGN.md](../docs/pipeline/DESIGN.md).
+
+| Service | Worker | Runs | Does |
+|---|---|---|---|
+| Discovery | `recap-pipeline-discovery` | every 15 min | reads each channel's public feed, records new videos |
+| Transcripts | `recap-pipeline-transcripts` | queue, Apify webhook, every 5 min | one Apify run per batch, stores numbered transcript segments |
+| Takeaways | `recap-pipeline-takeaways` | queue, every 10 min | up to five cited takeaways per video |
+| Keywords | `recap-pipeline-keywords` | queue, every 10 min | up to 15 verbatim keywords per video |
+| Checker | `recap-pipeline-checker` | queue, every 10 min | rules, then one independent AI check per video and kind |
+
+## Work on it
+
+```sh
+cd pipeline
+npm ci
+npm run check            # typecheck and offline tests
+npm run rehearse:db      # migrations and SQL checks on a throwaway local PostgreSQL 17
+```
+
+## Deploy one service
+
+```sh
+npx wrangler deploy -c services/<name>/wrangler.jsonc
+```
+
+Nothing else pauses. Secrets are set once per Worker with `npx wrangler secret put <NAME> -c services/<name>/wrangler.jsonc`: `SUPABASE_SECRET_KEY` (the `recap_pipeline_v2` key) for all, `APIFY_TOKEN` for transcripts, `OPENROUTER_API_KEY` for takeaways, keywords and checker.
+
+## Database changes
+
+Add `db/migrations/NNNN_name.sql` ending in a bare `commit;`, add checks to `db/tests/`, run `npm run rehearse:db`, then `SUPABASE_ACCESS_TOKEN=… db/apply.sh` (each migration is applied once and journaled in `pipeline_schema_migrations`).
+
+## Operate (SQL, service role)
+
+```sql
+-- Switch a service on or off. Only that service is affected.
+update pipeline_services set enabled = true where name = 'takeaways';
+-- Change a monthly budget (USD) or a setting.
+update pipeline_services set monthly_budget_usd = 2 where name = 'takeaways';
+update pipeline_services set settings = settings || '{"model": "openai/gpt-6.2-sol"}' where name = 'takeaways';
+-- Try a new prompt or model side by side: give it a new version; readers keep seeing activeVersion.
+update pipeline_services set settings = settings || '{"version": "tk2"}' where name = 'takeaways';
+-- Add a channel.
+insert into pipeline_channels (channel_id) values ('UC…');
+-- This month's spend per service.
+select service, sum(usd) from pipeline_spend where created_at >= date_trunc('month', now()) group by service;
+```

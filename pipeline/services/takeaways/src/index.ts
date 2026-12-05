@@ -1,0 +1,42 @@
+import { postgresAnalysisStore } from '../../../shared/analysis';
+import { dbFromEnv } from '../../../shared/db';
+import { errorMessage, log } from '../../../shared/log';
+import { pendingVideos, readySource, replaceRows } from '../../../shared/postgres-analysis';
+import { parseMessage, type BaseEnv, type PipelineMessage } from '../../../shared/types';
+import { runTakeaways, sweepTakeaways, type TakeawaysDeps } from './takeaways';
+
+export interface Env extends BaseEnv {
+  OPENROUTER_API_KEY: string;
+  CHECKER_QUEUE: Queue<PipelineMessage>;
+}
+
+function deps(env: Env): TakeawaysDeps {
+  const db = dbFromEnv(env);
+  return {
+    store: {
+      ...postgresAnalysisStore(db, 'takeaways'),
+      source: videoId => readySource(db, videoId),
+      replaceTakeaways: (videoId, version, rows) => replaceRows(db, 'pipeline_takeaways', videoId, version, rows),
+      pending: (version, limit, now) => pendingVideos(db, 'takeaways', version, limit, now),
+    },
+    apiKey: env.OPENROUTER_API_KEY,
+    send: async messages => { await env.CHECKER_QUEUE.sendBatch(messages.map(body => ({ body }))); },
+    now: () => new Date(),
+  };
+}
+
+export default {
+  async queue(batch, env): Promise<void> {
+    const ids = batch.messages.flatMap(m => { const p = parseMessage(m.body); return p?.type === 'transcript.ready' ? [p.videoId] : []; });
+    try {
+      await runTakeaways(deps(env), ids);
+      batch.ackAll();
+    } catch (error) {
+      log('takeaways', 'queue_batch_failed', { error: errorMessage(error) });
+      batch.retryAll({ delaySeconds: 300 });
+    }
+  },
+  async scheduled(_controller, env): Promise<void> {
+    await sweepTakeaways(deps(env));
+  },
+} satisfies ExportedHandler<Env, PipelineMessage>;

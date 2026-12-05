@@ -1,0 +1,284 @@
+import { describe, expect, it } from 'vitest';
+import { runJobs, type AnalysisStore } from '../shared/analysis';
+import { OpenRouterError, type callJson, type JsonResult } from '../shared/openrouter';
+import type { ServiceRow, SpendEntry } from '../shared/service';
+import type { PipelineMessage, Segment } from '../shared/types';
+import { checkJob, mapVerdicts, runChecks, type CheckerStore, type KeywordItem, type TakeawayItem, type VerdictRow } from '../services/checker/src/checker';
+import { cleanKeywords, runKeywords, type KeywordRow, type KeywordsStore } from '../services/keywords/src/keywords';
+import { locateEvidence, runTakeaways, splitParts, validTakeaways, type TakeawayRow, type TakeawaysStore } from '../services/takeaways/src/takeaways';
+
+const NOW = new Date('2026-12-05T06:00:00Z');
+const SEGMENTS: Segment[] = [
+  { i: 1, start: 0, text: 'Welcome back to the show.' },
+  { i: 2, start: 5, text: 'Valve says the Steam Deck 2 costs 599 dollars.' },
+  { i: 3, start: 10, text: 'It ships in March in the US and Canada.' },
+  { i: 4, start: 15, text: 'This video is sponsored by a VPN.' },
+];
+
+/** In-memory analysis store shared by the tests. */
+function baseStore(name: ServiceRow['name'], options: { enabled?: boolean; budget?: number; settings?: Record<string, unknown> } = {}) {
+  const runs = new Map<string, Record<string, unknown>>();
+  const spend: SpendEntry[] = [];
+  const service: ServiceRow = { name, enabled: options.enabled ?? true, monthly_budget_usd: options.budget ?? 1, settings: options.settings ?? {} };
+  const store: AnalysisStore = {
+    service: async () => service,
+    claim: async (videoId, version) => {
+      const key = videoId + '|' + version, run = runs.get(key);
+      if (run && run.status !== 'failed') return false;
+      runs.set(key, { status: 'running', attempts: ((run?.attempts as number) ?? 0) + 1 });
+      return true;
+    },
+    attempts: async (videoId, version) => (runs.get(videoId + '|' + version)?.attempts as number) ?? 1,
+    finish: async (videoId, version, patch) => { Object.assign(runs.get(videoId + '|' + version)!, patch); },
+    budget: async (_s, estimate) => {
+      const spent = spend.reduce((sum, e) => sum + e.usd, 0);
+      return { allowed: spent + estimate <= service.monthly_budget_usd, spentUsd: spent, budgetUsd: service.monthly_budget_usd, estimateUsd: estimate };
+    },
+    recordSpend: async entry => { spend.push(entry); },
+  };
+  return { store, runs, spend, service };
+}
+
+function fakeModel(answers: Array<unknown | Error>) {
+  const calls: Array<Parameters<typeof callJson>[0]> = [];
+  const fn = (async (call: Parameters<typeof callJson>[0]) => {
+    calls.push(call);
+    const next = answers.shift();
+    if (next instanceof Error) throw next;
+    return { value: next, generationId: `gen-${calls.length}`, model: call.model, provider: 'p', costUsd: 0.01, promptTokens: 1, completionTokens: 1 } satisfies JsonResult<unknown>;
+  }) as typeof callJson;
+  return { fn, calls };
+}
+
+describe('runJobs', () => {
+  it('does nothing while switched off', async () => {
+    const { store } = baseStore('takeaways', { enabled: false });
+    const result = await runJobs({ name: 'takeaways', store, jobs: [{ videoId: 'aaaaaaaaaaa', version: 'tk1' }], apiKey: 'k', now: () => NOW, work: async () => { throw new Error('must not run'); } });
+    expect(result.skipped).toBe('disabled');
+  });
+
+  it('records spend on success and on a failed call, then backs off', async () => {
+    const { store, runs, spend } = baseStore('takeaways');
+    const model = fakeModel([{ ok: true }, new OpenRouterError('invalid_json', 'bad', 0.02, 'gen-x')]);
+    const work = async (_job: unknown, context: Parameters<Parameters<typeof runJobs>[0]['work']>[1]) => {
+      await context.call({ model: 'm', system: 's', user: 'u', schemaName: 'x', schema: {}, maxTokens: 10 }, 0.05);
+      await context.call({ model: 'm', system: 's', user: 'u', schemaName: 'x', schema: {}, maxTokens: 10 }, 0.05);
+      return { model: 'm' };
+    };
+    const result = await runJobs({ name: 'takeaways', store, jobs: [{ videoId: 'aaaaaaaaaaa', version: 'tk1' }], apiKey: 'k', now: () => NOW, work, callJson: model.fn });
+    expect(result).toMatchObject({ done: 0, failed: 1 });
+    expect(spend.map(s => [s.ref, s.usd])).toEqual([['gen-1', 0.01], ['gen-x', 0.02]]);
+    expect(runs.get('aaaaaaaaaaa|tk1')).toMatchObject({ status: 'failed', cost_usd: 0.03, next_attempt_at: '2026-12-05T07:00:00.000Z' });
+  });
+
+  it('pauses until next month when the budget is spent', async () => {
+    const { store, runs } = baseStore('takeaways', { budget: 0.01 });
+    await runJobs({ name: 'takeaways', store, jobs: [{ videoId: 'aaaaaaaaaaa', version: 'tk1' }], apiKey: 'k', now: () => NOW,
+      work: async (_job, context) => { await context.ensureBudget(0.05); return { model: null }; } });
+    expect(runs.get('aaaaaaaaaaa|tk1')).toMatchObject({ status: 'failed', error: 'monthly budget reached', next_attempt_at: '2027-01-01T00:10:00.000Z' });
+  });
+
+  it('stops the batch when the provider key limit is hit', async () => {
+    const { store } = baseStore('takeaways');
+    let calls = 0;
+    const result = await runJobs({ name: 'takeaways', store, apiKey: 'k', now: () => NOW, concurrency: 1,
+      jobs: [{ videoId: 'aaaaaaaaaaa', version: 'tk1' }, { videoId: 'bbbbbbbbbbb', version: 'tk1' }],
+      work: async () => { calls++; throw new OpenRouterError('http_402', 'limit'); } });
+    expect(result).toMatchObject({ failed: 1, stopped: true });
+    expect(calls).toBe(1);
+  });
+});
+
+function takeawaysHarness(answers: unknown[], settings: Record<string, unknown> = {}) {
+  const base = baseStore('takeaways', { settings: { version: 'tk1', promptVariant: 'cited-v1', ...settings } });
+  const saved = new Map<string, TakeawayRow[]>();
+  const sent: PipelineMessage[] = [];
+  const store: TakeawaysStore = {
+    ...base.store,
+    source: async videoId => videoId === 'aaaaaaaaaaa' ? { title: 'Steam Deck 2 news', segments: SEGMENTS } : null,
+    replaceTakeaways: async (videoId, version, rows) => { saved.set(videoId + '|' + version, rows); },
+    pending: async () => ['aaaaaaaaaaa'],
+  };
+  const model = fakeModel(answers);
+  return { ...base, saved, sent, model, deps: { store, apiKey: 'k', now: () => NOW, callJson: model.fn, send: async (m: PipelineMessage[]) => { sent.push(...m); } } };
+}
+
+describe('takeaways', () => {
+  it('validates citations and drops duplicates and bad ranges', () => {
+    expect(validTakeaways({ takeaways: [
+      { text: 'Valve says the Steam Deck 2 costs $599.', from: 2, to: 2 },
+      { text: 'Valve says the Steam Deck 2 costs $599.', from: 2, to: 2 },
+      { text: 'Out of range citation here.', from: 3, to: 9 },
+      { text: 'short', from: 1, to: 1 },
+    ] }, SEGMENTS, 5)).toEqual([{ text: 'Valve says the Steam Deck 2 costs $599.', from: 2, to: 2 }]);
+  });
+
+  it('drafts from the whole transcript in one call and inserts exact quotes', async () => {
+    const h = takeawaysHarness([{ takeaways: [{ text: 'Valve says the Steam Deck 2 costs $599 and ships in March.', from: 2, to: 3 }] }]);
+    const result = await runTakeaways(h.deps, ['aaaaaaaaaaa', 'zzzzzzzzzzz']);
+    expect(result).toMatchObject({ done: 1, notReady: 1 });
+    expect(h.model.calls).toHaveLength(1);
+    expect(h.model.calls[0]!.user).toContain('[4] This video is sponsored by a VPN.');
+    expect(h.saved.get('aaaaaaaaaaa|tk1')).toEqual([{
+      video_id: 'aaaaaaaaaaa', version: 'tk1', position: 1, text: 'Valve says the Steam Deck 2 costs $599 and ships in March.',
+      segment_from: 2, segment_to: 3, quote: 'Valve says the Steam Deck 2 costs 599 dollars. It ships in March in the US and Canada.', start_seconds: 5,
+    }]);
+    expect(h.sent).toEqual([{ v: 1, type: 'drafts.ready', videoId: 'aaaaaaaaaaa', kind: 'takeaways', version: 'tk1' }]);
+    expect(h.runs.get('aaaaaaaaaaa|tk1')).toMatchObject({ status: 'done', cost_usd: 0.01 });
+  });
+
+  it('splits long transcripts into parts drafted together, then selects across the whole video', async () => {
+    // 40 segments of about 200 characters render to about 8,300 characters: two parts at the 5,000 minimum.
+    const long: Segment[] = Array.from({ length: 40 }, (_, n) => ({ i: n + 1, start: n * 10, text: `Segment ${n + 1} says the launch price is ${100 + n} dollars. ` + 'More detail. '.repeat(12) }));
+    expect(splitParts(long, 5_000)).toHaveLength(2);
+    const h = takeawaysHarness([
+      { takeaways: [{ text: 'Segment 3 says the launch price is 102 dollars.', from: 3, to: 3 }] },
+      { takeaways: [{ text: 'Segment 38 says the launch price is 137 dollars.', from: 38, to: 38 }] },
+      { choices: [2] },
+    ], { maxCharsPerCall: 5_000, maxTakeaways: 1 });
+    h.deps.store.source = async () => ({ title: 'Long video', segments: long });
+    await runTakeaways(h.deps, ['aaaaaaaaaaa']);
+    expect(h.model.calls.map(c => c.schemaName)).toEqual(['takeaways', 'takeaways', 'selection']);
+    expect(h.model.calls[1]!.user).toContain('[38]');
+    expect(h.model.calls[0]!.user).not.toContain('[38]');
+    expect(h.saved.get('aaaaaaaaaaa|tk1')).toMatchObject([{ position: 1, segment_from: 38, text: 'Segment 38 says the launch price is 137 dollars.' }]);
+  });
+});
+
+describe('keywords', () => {
+  it('keeps verbatim names only, merges duplicates and ranks by relevance', () => {
+    const rows = cleanKeywords([
+      { keywords: [
+        { name: 'Steam Deck 2', kind: 'product', relevance: 0.9, segments: [2] },
+        { name: 'steam deck 2', kind: 'product', relevance: 0.95, segments: [3, 2] },
+        { name: 'Nintendo', kind: 'organization', relevance: 0.8, segments: [2] },
+        { name: 'Valve', kind: 'organization', relevance: 7, segments: [2, 99] },
+      ] },
+    ], SEGMENTS, 15);
+    expect(rows).toEqual([
+      { name: 'Valve', kind: 'organization', relevance: 1, segments: [2] },
+      { name: 'Steam Deck 2', kind: 'product', relevance: 0.95, segments: [2, 3] },
+    ]);
+  });
+
+  it('stores the cleaned list and notifies the checker', async () => {
+    const base = baseStore('keywords', { settings: { version: 'kw1' } });
+    const saved: KeywordRow[] = [];
+    const sent: PipelineMessage[] = [];
+    const store: KeywordsStore = {
+      ...base.store,
+      source: async () => ({ title: 't', segments: SEGMENTS }),
+      replaceKeywords: async (_v, _ver, rows) => { saved.push(...rows); },
+      pending: async () => [],
+    };
+    const model = fakeModel([{ keywords: [{ name: 'Valve', kind: 'organization', relevance: 0.9, segments: [2] }] }]);
+    await runKeywords({ store, apiKey: 'k', now: () => NOW, callJson: model.fn, send: async m => { sent.push(...m); } }, ['aaaaaaaaaaa']);
+    expect(saved).toEqual([{ video_id: 'aaaaaaaaaaa', version: 'kw1', name: 'Valve', kind: 'organization', relevance: 0.9, segments: [2] }]);
+    expect(sent).toEqual([{ v: 1, type: 'drafts.ready', videoId: 'aaaaaaaaaaa', kind: 'keywords', version: 'kw1' }]);
+  });
+});
+
+describe('checker', () => {
+  it('maps verdicts and treats missing answers as borderline', () => {
+    expect(mapVerdicts({ results: [
+      { id: 1, verdict: 'supported', confidence: 0.9, reason: 'ok' },
+      { id: 2, verdict: 'supported', confidence: 0.3, reason: 'weak' },
+      { id: 3, verdict: 'unsupported', confidence: 0.8, reason: 'wrong price' },
+    ] }, 4, 0.5).map(v => v.verdict)).toEqual(['pass', 'borderline', 'fail', 'borderline']);
+  });
+
+  it('fails rule-breaking items without AI and judges the rest in one call', async () => {
+    const base = baseStore('checker', { settings: { version: 'ck1' } });
+    const verdicts: VerdictRow[] = [];
+    const takeaways: TakeawayItem[] = [
+      { id: 11, text: 'Valve says the Steam Deck 2 costs $599.', quote: SEGMENTS[1]!.text, segment_from: 2, segment_to: 2 },
+      { id: 12, text: 'Valve says the Steam Deck 2 costs $699.', quote: SEGMENTS[1]!.text, segment_from: 2, segment_to: 2 },
+    ];
+    const store: CheckerStore = {
+      ...base.store,
+      segments: async () => SEGMENTS,
+      video: async () => ({ title: 'Steam Deck 2 news', channel: 'TechLinked' }),
+      takeaways: async () => takeaways,
+      keywords: async () => [] as KeywordItem[],
+      saveVerdicts: async rows => { verdicts.push(...rows); },
+      pending: async () => [],
+    };
+    const model = fakeModel([{ results: [{ id: 1, verdict: 'supported', confidence: 0.92, reason: 'Price and name match.' }] }]);
+    const result = await runChecks({ store, apiKey: 'k', now: () => NOW, callJson: model.fn }, [{ videoId: 'aaaaaaaaaaa', kind: 'takeaways', version: 'tk1' }]);
+    expect(result).toMatchObject({ done: 1 });
+    expect(model.calls).toHaveLength(1);
+    expect(model.calls[0]!.user).toContain('Context after: It ships in March');
+    expect(verdicts).toEqual([
+      { item_type: 'takeaway', item_id: 12, video_id: 'aaaaaaaaaaa', checker_version: 'ck1', verdict: 'fail', confidence: 1, reasons: ['number 699 is not in the cited text'] },
+      { item_type: 'takeaway', item_id: 11, video_id: 'aaaaaaaaaaa', checker_version: 'ck1', verdict: 'pass', confidence: 0.92, reasons: ['Price and name match.'] },
+    ]);
+    expect(base.runs.has('aaaaaaaaaaa|ck1:takeaways:tk1')).toBe(true);
+  });
+
+  it('names checker runs by checker, kind and draft version', () => {
+    expect(checkJob('ck1', 'aaaaaaaaaaa', 'keywords', 'kw1').version).toBe('ck1:keywords:kw1');
+  });
+});
+
+describe('takeaways evidence-v2 (tk2)', () => {
+  it('finds an exact phrase across segment boundaries, ignoring case and punctuation', () => {
+    expect(locateEvidence(SEGMENTS, 'Valve says the Steam Deck 2 costs 599 dollars')).toEqual({ from: 2, to: 2 });
+    expect(locateEvidence(SEGMENTS, 'costs 599 dollars. It ships in March')).toEqual({ from: 2, to: 3 });
+    expect(locateEvidence(SEGMENTS, 'VALVE SAYS THE STEAM DECK 2 costs a lot more')).toEqual({ from: 2, to: 2 });
+    expect(locateEvidence(SEGMENTS, 'Nintendo announced a new console today in Tokyo')).toBeNull();
+    expect(locateEvidence(SEGMENTS, 'Valve says')).toBeNull();
+  });
+
+  it('moves a wrong citation to where the evidence really is, and drops unverifiable ones', () => {
+    const value = { takeaways: [
+      { text: 'Valve says the Steam Deck 2 costs $599.', evidence: 'the Steam Deck 2 costs 599 dollars', from: 4, to: 4 },
+      { text: 'The Steam Deck 2 ships in March in the US and Canada.', evidence: 'It ships in March in the US and Canada', from: 2, to: 3 },
+      { text: 'Nintendo announced a new console.', evidence: 'Nintendo announced a new console today', from: 1, to: 1 },
+    ] };
+    expect(validTakeaways(value, SEGMENTS, 5, true)).toEqual([
+      { text: 'Valve says the Steam Deck 2 costs $599.', from: 2, to: 2 },
+      { text: 'The Steam Deck 2 ships in March in the US and Canada.', from: 2, to: 3 },
+    ]);
+  });
+
+  it('drafts with the evidence prompt by default', async () => {
+    const h = takeawaysHarness([{ takeaways: [{ text: 'Valve says the Steam Deck 2 costs $599.', evidence: 'Valve says the Steam Deck 2 costs 599 dollars', from: 1, to: 1 }] }], { promptVariant: 'evidence-v2', version: 'tk2' });
+    await runTakeaways(h.deps, ['aaaaaaaaaaa']);
+    expect(h.model.calls[0]!.system).toContain('evidence: copy 6 to 15 consecutive words');
+    expect(h.saved.get('aaaaaaaaaaa|tk2')).toMatchObject([{ segment_from: 1, segment_to: 2, quote: 'Welcome back to the show. Valve says the Steam Deck 2 costs 599 dollars.' }]);
+  });
+});
+
+describe('checker ck3 behaviour', () => {
+  function checker(settings: Record<string, unknown>, takeaways: TakeawayItem[]) {
+    const base = baseStore('checker', { settings: { version: 'ck3', ...settings } });
+    const verdicts: VerdictRow[] = [];
+    const store: CheckerStore = {
+      ...base.store,
+      segments: async () => SEGMENTS,
+      video: async () => ({ title: 'Valve Steam Deck 2 review', channel: 'TechLinked' }),
+      takeaways: async () => takeaways, keywords: async () => [],
+      saveVerdicts: async rows => { verdicts.push(...rows); }, pending: async () => [],
+    };
+    return { base, verdicts, store };
+  }
+
+  it('lets a name from the video title or nearby segments pass the rules, keeping numbers strict', async () => {
+    const { verdicts, store } = checker({}, [
+      { id: 21, text: 'TechLinked says the Valve handheld ships in March.', quote: SEGMENTS[2]!.text, segment_from: 3, segment_to: 3 },
+      { id: 22, text: 'Valve says it ships in March for $499.', quote: SEGMENTS[2]!.text, segment_from: 3, segment_to: 3 },
+    ]);
+    const model = fakeModel([{ results: [{ id: 1, verdict: 'supported', confidence: 0.8, reason: 'ok' }] }]);
+    await runChecks({ store, apiKey: 'k', now: () => NOW, callJson: model.fn }, [{ videoId: 'aaaaaaaaaaa', kind: 'takeaways', version: 'tk2' }]);
+    expect(verdicts.find(v => v.item_id === 21)?.verdict).toBe('pass');
+    expect(verdicts.find(v => v.item_id === 22)).toMatchObject({ verdict: 'fail', reasons: expect.arrayContaining(['number 499 is not in the cited text']) });
+  });
+
+  it('skips draft versions outside onlyDraftVersions without calling a model', async () => {
+    const { base, store } = checker({ onlyDraftVersions: ['tk2'] }, []);
+    const model = fakeModel([]);
+    await runChecks({ store, apiKey: 'k', now: () => NOW, callJson: model.fn }, [{ videoId: 'aaaaaaaaaaa', kind: 'takeaways', version: 'tk1' }]);
+    expect(model.calls).toHaveLength(0);
+    expect(base.runs.get('aaaaaaaaaaa|ck3:takeaways:tk1')).toMatchObject({ status: 'skipped' });
+  });
+});

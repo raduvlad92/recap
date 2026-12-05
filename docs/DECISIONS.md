@@ -1,5 +1,17 @@
 # Decisions and interview
 
+## 5 December 2026 — rebuild collection and analysis as independent services
+
+The founder said the project and pipeline are far too slow and asked for a faster design built from independent services that run in parallel and can be replaced on their own. After the [pipeline review](tech/PIPELINE-REVIEW-2026-12-05.md), the founder approved all five recommendations ("do 1 to 5"):
+
+1. **Build beside, compare, then switch.** New collection and analysis services are built next to the current pipeline. The current pipeline gets no new features and keeps running for the three pilot channels until reader cards and the daily recap switch over, which happens only if the new services win the side-by-side comparison on accuracy, coverage, cost and time.
+2. **Check the YouTube public feed every 15 to 30 minutes** for new videos. Transcripts stay with Apify. This narrows the 11 November preference against direct YouTube integrations to reading the public feed, which the pilot already did once a day.
+3. **Providers enforce the hard spending limits.** The OpenRouter key and the Apify account carry hard limits; each new service records actual spend and stops at its own monthly budget. No per-call holds or reservations in new code. Total monthly spending stays at $20: the current pipeline keeps its $18 operating stop and the new services share $2 during the comparison (transcripts $0.40, takeaways $1.00, keywords $0.10, checker $0.50).
+4. **Lighter working rules.** One-page STATUS and PLAN instead of running logs; no global pause, epoch fence or 72-hour observation for releases of the new services; written evidence only for operations that spend money or delete data. [AGENTS.md](../AGENTS.md) carries the rules; the old logs are in [docs/archive](archive/).
+5. **Analyse each video once for all readers.** Videos, transcripts and analysis are stored once. Reader follows stay private.
+
+This supersedes, for new code, the rule to keep the current paid-runtime and aggregate-budget gates; those gates stay on the current pipeline until it is switched off. The 4 December auto-publish policy carries into the new Checker: items that pass publish automatically and only uncertain ones go to the owner. [Design](pipeline/DESIGN.md)
+
 ## 4 December 2026 · Publish checked YouTube takeaways
 
 The owner wants the pilot to publish automatically and send only genuinely uncertain items below 50% to review. A takeaway needs independent quote-only atomic support and complete transcript conflict checking. Insufficient and contradicted findings go to the audit record. The current takeaway checker has no distinct uncertain verdict. A categorical pass or discard records a policy value of 100 or 0, distinct from the numerical keyword checker estimate. The same source scope and existing budgets apply.

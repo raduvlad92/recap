@@ -1,49 +1,54 @@
 # Working on therecap
 
-At the start of a session, read STATUS.md, SPEC.md, PLAN.md and docs/DECISIONS.md. Read GLOSSARY.md when changing domain language. Research is in docs/RESEARCH.md; source and customer tests are in docs/VALIDATION.md.
+Start each session with STATUS.md and PLAN.md (one page each) and the newest entries in docs/DECISIONS.md. Read docs/pipeline/DESIGN.md before touching collection or analysis. GLOSSARY.md holds domain language; docs/RESEARCH.md and docs/VALIDATION.md hold research and source tests. Older running logs are in docs/archive/.
 
-The founder is not a developer. Research factual questions independently, explain conclusions in plain language, and recommend an answer when a business decision is needed. Use grill-with-docs while shaping the specification; keep interview rounds short and respect settled answers.
+The founder is not a developer. Explain conclusions in plain language, research factual questions independently, and recommend an answer when a business decision is needed. Keep interview rounds short and respect settled answers.
 
-Current founder decisions take precedence over earlier recommendations:
+## Founder product decisions
 
-- Aim for rapid growth.
-- Explore consultants, marketing/brand-monitoring buyers and general readers; choose a focus from evidence.
-- Secure broad source access before a customer trial.
-- Public creators should not have to join or authorize this app.
-- Usable underlying content comes first; comments and audience statistics can follow later.
-- Evaluate scraping with Apify, Bright Data and alternatives. A missing official API is not, by itself, a failed access test.
-- First release is a website that works well on phones and computers.
-- Start with editable source collections and pasted creator links; automatic following-list import can come later.
-- Keep history in date order, with topics inside each day prioritized by explicitly chosen interests and an all-updates option.
-- The main recap is about five minutes, with up to five main topics, expandable details, updated-source counts, snippets and original links; quiet days stay short.
-- Deliver one daily recap at the reader's chosen local time, with an optional email reminder linking to the website.
-- First-release analysis covers topics, brand mentions and explicitly disclosed sponsors. Source sentiment, comment sentiment and audience statistics are later features.
-- Launch with multiple interface and recap languages. The exact language list in SPEC v1.0 is proposed until whole-version approval.
-- Keep dated recap history until deletion, with original-update citations and creator-linked references, export/delete controls, visible corrections and unavailable-original notices.
-- Use clear limits with larger allowances than the former 15-source/500-update/60-minute recommendation. Exact revised numbers remain proposed until whole-version approval.
+- Aim for rapid growth. Explore consultants, marketing/brand-monitoring buyers and general readers; choose a focus from evidence.
+- Public creators do not have to join or authorize the app. Usable underlying content comes first; comments and audience statistics can follow later.
+- Collect through vendor APIs and scrapers (Apify first, Bright Data and alternatives evaluated by cost); the YouTube public feed may be read for discovery. A missing official API is not, by itself, a failed access test.
+- The first release is a website that works well on phones and computers. Start with editable source collections and pasted creator links; automatic following-list import can come later.
+- History is in date order, with topics inside each day prioritized by explicitly chosen interests and an all-updates option.
+- The main recap is about five minutes: up to five main topics, expandable details, updated-source counts, snippets and original links; quiet days stay short. One daily recap at the reader's chosen local time, with an optional email reminder linking to the website.
+- First-release analysis covers topics, brand mentions and explicitly disclosed sponsors. Source sentiment, comment sentiment and audience statistics come later.
+- Launch with multiple interface and recap languages (the exact list is proposed until approved).
+- Keep dated recap history until deletion, with original-update citations, creator-linked references, export/delete controls, visible corrections and unavailable-original notices.
+- Use clear limits with larger allowances than the former 15-source/500-update/60-minute recommendation (exact numbers proposed until approved).
 
-Do not silently replace those choices with a limited-RSS pilot or creator-only partnership model. Clearly distinguish a publicly documented scraper capability from a scraper that has actually been run and verified. Do not call platform titles/descriptions full-content coverage.
+## How we build (decided 5 December 2026)
 
-The app specification remains a draft until the founder explicitly approves a named version. Documentation and research may continue. Product implementation follows the approved scope. Q6 approved docs/ACCESS-PROOF.md v0.1, but the founder subsequently said to ignore Apify for now, assume it works, and apply the same assumption to all other scrapers. Therefore defer live supplier proof, sign-in requests and spending; continue product specification using scraper capability as an explicit assumption. Do not call that assumption verified access or discard actual feed-preflight evidence. Do not resume provider execution or repeatedly request authentication unless the founder asks to return to it. The previously approved €50/150-minute limits remain a ceiling if that work is resumed, not a direction to keep spending now. No customer outreach, paid customer trial, publication or full app build is authorized.
+- Collection and analysis are being rebuilt as independent services in `pipeline/`: Discovery, Transcripts, Takeaways, Keywords and Checker, then Daily recap. Each has its own queue, schedule, on/off switch, monthly budget and deployment, writes only its own tables, and processes each video once for all readers. Follow docs/pipeline/DESIGN.md.
+- Do not add features to the old pipeline (the collection and analysis code in netlify/functions/_shared, cloudflare/jobs.ts and their SQL functions). Change it only for security, data loss, or to keep the current pilot working until the switch.
+- Ship small changes often. A pipeline service deploys on its own without pausing anything else; there is no global pause, epoch fence or 72-hour observation for pipeline releases. The old release controller still governs the old Workers until they are retired.
+- Spending: hard limits at the providers (OpenRouter key, Apify account) plus each service's monthly budget in `pipeline_services`. Total monthly spending stays at $20 until the founder changes it. Record actual charges and mark estimates as estimates. No per-call holds or reservations in new code, and no new supplier subscriptions without the founder.
+- Pipeline database changes go in pipeline/db/migrations, are rehearsed with pipeline/db/rehearse.sh and applied with pipeline/db/apply.sh. Business rules live in TypeScript; SQL holds tables, constraints and small atomic claims.
+- `npm run check` in pipeline/ must pass. Before changing a model or prompt that readers see, compare versions on the labelled test set.
 
-Before ending a substantive session, update STATUS.md, PLAN.md, docs/DECISIONS.md and docs/DEMO-LOG.md as applicable. Record approved decisions, open questions, completed work, exact evidence, costs incurred, and the next action. Put demos and evidence in durable project paths. Never represent a mockup, fixture, local check, deployment or live collection as another kind of proof.
+## Records (keep them short)
 
-Add ADRs only for consequential decisions with a real trade-off. Keep GLOSSARY.md free of implementation details. Do not store credentials, scraped personal datasets, or participant identities in Git.
+- STATUS.md and PLAN.md stay one page each. Edit them in place; replace outdated text instead of appending.
+- Add a dated entry to docs/DECISIONS.md only for founder decisions.
+- Write evidence only for operations that spend money or delete or overwrite production data: what ran, what it cost, what changed. Put it in the pull request or a short file under docs/evidence/.
+- Owner actions go in docs/v0/MORNING.md as a short checklist. Do not ask the founder again for permissions already given.
+- Add ADRs only for consequential decisions with a real trade-off. Keep GLOSSARY.md free of implementation details.
 
-## Current v0 authorization — 21 October 2026
+## Honesty
 
-The founder subsequently explicitly instructed: “Prepare the plan and start implementing the v0 without my involvement,” using the existing **recap** Supabase project and **recap** Clerk app; GitHub, Netlify and Cloudflare only where needed; Apify first for scraping; match the supplied screenshot. This supersedes the earlier no-build/no-publication boundary for the scoped working v0 and its review deployment. Read docs/v0/PLAN.md and STATUS.md for exact scope, resource IDs, evidence and remaining work. Full SPEC/PLAN v1.1 is still not wholly approved or completed. No customer outreach, paid launch, new supplier subscription or uncapped metered automation is authorized. Apify adapter implementation is authorized; live paid execution remains off until credential/build/budget controls are verified, within the earlier global ceiling if the proof is resumed. Do not repeatedly ask the sleeping founder for setup permission; save genuine remaining owner actions in docs/v0/MORNING.md.
+- Distinguish what a supplier documents from what has actually been run and verified. Do not call platform titles or descriptions full-content coverage.
+- Never present a mockup, fixture, local check, deployment or live collection as another kind of proof. Report failures and skipped steps plainly.
 
-## Current admin/catalogue authorization — D21, 21 October 2026
+## Privacy and security
 
-The founder subsequently explicitly requested a comprehensive admin panel, research/import of **120 public accounts each on YouTube, Instagram, X, Substack and LinkedIn**, and a public page per creator for SEO and explaining the planned collection. This authorizes the scoped admin/catalogue implementation and its review publication using the existing stack. It does not approve the entire broader SPEC/PLAN candidate, customer outreach, charging, new supplier subscriptions or collection. The founder explicitly said **not to start collection** and to plan Apify or Bright Data according to comparable useful-content costs.
+- Never put credentials, scraped personal datasets or participant identities in Git. Secrets live in Cloudflare Worker secrets; the pipeline services use their own Supabase secret key (`recap_pipeline_v2`) so they can be cut off without touching the site.
+- Keep emails, saved reader follows, private account identifiers and credentials out of public pages and screenshots. Public catalogue, API and page reads never include private administrative records. Pipeline tables are service-role only.
+- Admin access is enforced on the server with a private allowlist and a verified primary identity; never grant it through a browser flag, user-editable metadata or the first signup. The owner is already configured.
 
-Read docs/admin/PLAN.md, docs/admin/README.md, docs/catalogue/LIVE-IMPORT.md and STATUS.md before continuing. The D21 metadata import is already present in recap Supabase project **zlfdqzabsfndifxiqguo**: **560 canonical creator records, 600 channels (120 per requested platform), 33 creators/groups with multiple evidenced channels, and seven disabled collection plans**. All channels remain planned. The count of 600 describes platform accounts, not 600 distinct real-world creators or completed source checks. The unresolved Ottolenghi Instagram/Substack pair is recorded in docs/catalogue/IMPORT-REPORT.md; do not silently merge it by name.
+## Catalogue
 
-scripts/build-catalogue.mjs reproduces the reviewed local seed and manifest offline; it never writes to Supabase or starts a job. Preserve all research evidence and original channel URLs. Merge identities only through inspected official-domain/profile cross-links and compatible names/kinds; do not invent studio members or presenter credits. Future changes to canonical identity anchors require consideration of existing IDs, live admin edits and published-page redirects. Do not blindly rerun an old seed over current operator edits or recreate the already configured project.
+The recap Supabase project (zlfdqzabsfndifxiqguo) holds 560 creator records and 600 channels (120 each on YouTube, Instagram, X, Substack and LinkedIn). Preserve research evidence and original channel URLs. Merge identities only through inspected official-domain or profile cross-links with compatible names and kinds; never invent members or credits; the unresolved Ottolenghi Instagram/Substack pair stays separate (docs/catalogue/IMPORT-REPORT.md). Do not rerun an old seed over live admin edits. scripts/build-catalogue.mjs reproduces the reviewed seed offline.
 
-Admin authorization is server-enforced using a private allowlist and verified primary identity. Never use a browser flag, user-editable metadata or the first signup to grant privileges. The owner is already configured; do not ask for another admin setup/token flow simply to review the panel. Keep emails, saved reader follows, private account identifiers and credentials out of Git, public pages and screenshots. Public catalogue/API/page reads must never include private administrative records.
+## Scope
 
-Distinguish planned Actors from distinct Actors with actual provider-run references and from the number of runs. Collection telemetry begins with D21; do not manufacture historical usage. Unknown charges remain null/unreported. A native feed's zero supplier fee is not zero hosting or total operating cost. Editing provider/Actor/interval notes never enables execution. D21 verification must not contact creator sources or start a supplier job; removed disposable database-only fixtures are separate from source-collection evidence. Maintain the current paid-runtime and aggregate-budget gates for later collection work.
-
-The live import, local tests, real database authorization checks, GitHub push/CI, deployment, hosted UI checks and SEO indexing/rankings are separate claims. Record only evidence actually obtained. Clerk remains a development instance; AI recaps, broad content proof, Bright Data execution, automatic delivery and payments remain unfinished until separately implemented and verified.
+Authorized: the working v0 website and its review deployment (recap.filternode.dev), the admin panel and public creator pages, and building and running the new pipeline services within the budgets above. Not authorized without the founder: customer outreach, a paid launch or payments, new supplier subscriptions, and uncapped metered automation. Clerk remains a development instance.
