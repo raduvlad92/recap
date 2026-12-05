@@ -18,25 +18,10 @@ on:
       - 'tsconfig.json'
       - 'vite*.ts'
       - '.github/workflows/cloudflare-duplicate.yml'
+  # Every push to main runs: a merge during a release can make that release
+  # stop at its head check, and the next run must then ship the newer main.
   push:
     branches: [main]
-    paths:
-      - 'src/**'
-      - 'public/**'
-      - 'actors/**'
-      - 'assets/**'
-      - 'data/**'
-      - 'index.html'
-      - 'netlify/**'
-      - 'cloudflare/**'
-      - 'containers/**'
-      - 'tests/**'
-      - 'scripts/**'
-      - 'supabase/**'
-      - 'package*.json'
-      - 'tsconfig.json'
-      - 'vite*.ts'
-      - '.github/workflows/cloudflare-duplicate.yml'
   workflow_dispatch:
     inputs:
       prepare_handover_artifact:
@@ -88,8 +73,13 @@ jobs:
             if [ "$BEFORE_COMMIT" = 0000000000000000000000000000000000000000 ]; then
               echo "changed=true" >> "$GITHUB_OUTPUT"
             else
-              git cat-file -e "$BEFORE_COMMIT^{commit}" || git fetch --depth=1 origin "$BEFORE_COMMIT"
-              git diff --name-only "$BEFORE_COMMIT" "$GITHUB_SHA" -- src public actors assets data index.html netlify cloudflare containers tests scripts supabase 'package*.json' tsconfig.json 'vite*.ts' > "$RUNNER_TEMP/runtime-paths"
+              # Compare with the release that is actually serving, so runtime changes
+              # from a run that stopped at the head check are not lost.
+              base="$BEFORE_COMMIT"
+              serving=$(curl -fsS --max-time 10 https://recap.filternode.dev/api/health | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{try{process.stdout.write(String(JSON.parse(s).hosting?.release??""))}catch{}})' || true)
+              if [[ "$serving" =~ ^[a-f0-9]{40}$ ]] && { git cat-file -e "$serving^{commit}" 2>/dev/null || git fetch --depth=1 origin "$serving"; }; then base="$serving"; fi
+              git cat-file -e "$base^{commit}" || git fetch --depth=1 origin "$base"
+              git diff --name-only "$base" "$GITHUB_SHA" -- src public actors assets data index.html netlify cloudflare containers tests scripts supabase 'package*.json' tsconfig.json 'vite*.ts' > "$RUNNER_TEMP/runtime-paths"
               if [ -s "$RUNNER_TEMP/runtime-paths" ]; then
                 echo "changed=true" >> "$GITHUB_OUTPUT"
               else
