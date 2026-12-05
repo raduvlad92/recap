@@ -70,6 +70,7 @@ export interface DailyBriefingFinding {
   citation: DailyBriefingCitation;
 }
 export interface DailyBriefingInput {
+  pipeline?: 'v2';
   settings: ReaderSettings;
   localDate: string;
   periodStart: string;
@@ -99,7 +100,12 @@ export function composeDailyBriefing(input: DailyBriefingInput): DailyBriefingCo
       // Repeated cross-posted wording is one point with multiple citations,
       // never evidence of independent corroboration.
       const text = finding.text.trim();
-      if (!text || text.length > 500 || text.split(/\s+/u).length > 38 || !uuidPattern.test(finding.citation.reviewId) || !/^[a-f0-9]{64}$/.test(finding.citation.contentHash) || !finding.citation.evidenceQuote.trim()) return fail('invalid_approved_briefing_finding');
+      const v2 = finding.citation.pipelineV2;
+      const verifiedIdentity = v2 ? input.pipeline === 'v2' && /^[A-Za-z0-9_-]{11}$/.test(v2.videoId) && /^[1-9]\d*$/.test(v2.itemId)
+        && !!v2.version && !!v2.checkerVersion && Number.isInteger(v2.segmentFrom) && Number.isInteger(v2.segmentTo)
+        && v2.segmentFrom >= 1 && v2.segmentTo >= v2.segmentFrom && v2.segmentTo - v2.segmentFrom <= 7
+        : typeof finding.citation.reviewId === 'string' && uuidPattern.test(finding.citation.reviewId);
+      if (!text || text.length > 500 || text.split(/\s+/u).length > 38 || !verifiedIdentity || !/^[a-f0-9]{64}$/.test(finding.citation.contentHash) || !finding.citation.evidenceQuote.trim()) return fail('invalid_approved_briefing_finding');
       try { publicHttpsUrl(finding.citation.url); } catch { return fail('invalid_approved_briefing_citation'); }
       keys.add(finding.citation.findingKey);
       const pointKey = text.toLocaleLowerCase().replace(/\s+/gu, ' '), existing = sharedPoints.get(pointKey);
@@ -123,13 +129,15 @@ export function composeDailyBriefing(input: DailyBriefingInput): DailyBriefingCo
   if (topics.length) noticeParts.push('Findings are shown in their original approved wording.');
   if (status === 'quiet') noticeParts.push('Checked sources supplied no new items for this period.');
   if (status === 'awaiting_review') noticeParts.push('No approved findings were available at this cutoff.');
-  if (pending) noticeParts.push(`${pending} update${pending === 1 ? '' : 's'} await administrator review.`);
+  if (pending) noticeParts.push(input.pipeline === 'v2'
+    ? `${pending} update${pending === 1 ? ' has' : 's have'} no published takeaway yet.`
+    : `${pending} update${pending === 1 ? '' : 's'} await administrator review.`);
   if (missing) noticeParts.push(`${missing} update${missing === 1 ? '' : 's'} lack usable underlying content.`);
   if (checked < input.sources.length) noticeParts.push(`${input.sources.length - checked} source${input.sources.length - checked === 1 ? '' : 's'} have incomplete or unknown checks.`);
   if (input.omittedUpdates) noticeParts.push(`At least ${input.omittedUpdates} additional updates exceeded this snapshot's bounded inventory.`);
   if (input.missedCycles) noticeParts.push('Earlier scheduled cycles were missed; this is the latest due briefing, without extra reminder sends.');
   return { status, findingKeys: [...keys].sort(), snapshot: {
-    version: 1, mode: 'approved_findings', languageMode: 'original_approved_wording', localDate: input.localDate, periodStart: input.periodStart, cutoffAt: input.cutoffAt,
+    version: 1, ...(input.pipeline && { pipeline: input.pipeline }), mode: 'approved_findings', languageMode: 'original_approved_wording', localDate: input.localDate, periodStart: input.periodStart, cutoffAt: input.cutoffAt,
     timezone: settings.timezone, deliveryTime: settings.deliveryTime, recapLanguage: settings.recapLanguage, interfaceLanguage: settings.interfaceLanguage,
     interests: [...settings.interests], topics, allUpdates,
     coverage: { followedSources: input.sources.length, checkedSources: checked, updatedSources: new Set(allUpdates.map(u => u.sourceId)).size, includedUpdates: included.size,

@@ -6,6 +6,7 @@ import { createDefaultWorkspace, isFictionalUpdate, removeFictionalWorkspaceCont
 import { applyFollowToggle, followReasons as reasonsFor, mergeCollection, mergeWorkspaceUpdates, normalizeSourceUrl, resolveFollowedSources, removeSourceCollection, saveSourceCollection, sanitizeSettings, sanitizeArchivedUpdate, sanitizeWorkspace, scopesFor, sourceCounts as countSources, sourceIdForUrl, unique, withSourceShortsPreference } from './domain';
 import type { CollectionResult, ReaderSettings, Source, SourceUpdate, WorkspaceState } from './types';
 import { fetchSourceMetadata, withSourceMetadata } from './source-images';
+import { mergePipelineReaderCards, readPipelineReaderCards } from './pipeline-reader-cards';
 import { mergeProcessingRefresh, processingChangePage, processingPollSince } from './processing-refresh';
 
 export type SaveStatus = 'loading' | 'local' | 'saving' | 'saved' | 'error' | 'conflict';
@@ -172,9 +173,12 @@ export function useWorkspace() {
   const viewRef = useRef(view);
   const persistedState = useRef(view.state);
   const [archive, setArchive] = useState<Archive>({ owner: '', updates: [], error: null });
+  const [pipelineCards, setPipelineCards] = useState<{ boundary: string; updates: SourceUpdate[]; error?: string }>();
+  const pipelineCardsRef = useRef(pipelineCards); pipelineCardsRef.current = pipelineCards;
   const archiveRef = useRef(archive); archiveRef.current = archive;
   const archivedUpdates = identityReady && viewBoundary.current === boundary && archive.owner === owner ? archive.updates : EMPTY_UPDATES;
-  const archiveError = archive.owner === owner ? archive.error : null;
+  const archiveError = (archive.owner === owner ? archive.error : null)
+    ?? (pipelineCards?.boundary === boundary ? pipelineCards.error ?? null : null);
   const archiveRetryAbort = useRef<AbortController | null>(null);
   const archiveRequest = useRef(0);
   const [saveStatus, setSaveStatus] = useState<SaveStatus>('loading');
@@ -198,7 +202,9 @@ export function useWorkspace() {
   const state = identityReady && viewBoundary.current === boundary && view.owner === owner ? view.state : createDefaultWorkspace();
   const sources = state.customSources;
   const creators = useMemo(() => state.customCreators ?? [], [state.customCreators]);
-  const updates = useMemo(() => mergeWorkspaceUpdates(state.importedUpdates, archivedUpdates), [state.importedUpdates, archivedUpdates]);
+  const updates = useMemo(() => mergePipelineReaderCards(mergeWorkspaceUpdates(state.importedUpdates, archivedUpdates),
+    identityReady && pipelineCards?.boundary === boundary ? pipelineCards.updates : EMPTY_UPDATES, state.followedSourceIds),
+  [state.importedUpdates, archivedUpdates, identityReady, pipelineCards, boundary, state.followedSourceIds]);
   const supabaseUrl = import.meta.env.VITE_SUPABASE_URL as string | undefined;
   const supabaseKey = import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY as string | undefined;
   const client = useMemo(() => {
@@ -293,6 +299,25 @@ export function useWorkspace() {
     })();
     return () => { abort.abort(); if (generation.current === current) generation.current++; };
   }, [owner, boundary, identityReady, client, loadRequest, install]);
+
+  // Keep the derived cards out of saved workspace state and the legacy archive refresh.
+  useEffect(() => {
+    if (!isLoaded || owner === 'guest' || saveStatus !== 'saved') return;
+    const abort = new AbortController();
+    const stillCurrent = () => !abort.signal.aborted && ownerRef.current === owner && boundaryRef.current === boundary && !deleting.current;
+    void (async () => {
+      try {
+        const token = await authRef.current.getToken();
+        if (!token || !stillCurrent()) return;
+        const published = await readPipelineReaderCards(token, abort.signal);
+        if (stillCurrent()) setPipelineCards({ boundary, updates: published });
+      } catch {
+        if (stillCurrent()) setPipelineCards(previous => ({ boundary, updates: previous?.boundary === boundary ? previous.updates : [],
+          error: 'Published videos could not be refreshed. Retry to load the latest history.' }));
+      }
+    })();
+    return () => abort.abort();
+  }, [isLoaded, owner, boundary, saveStatus, loadRequest, archiveRefreshEpoch]);
 
   // A serialized conditional update prevents stale tabs from silently winning.
   useEffect(() => {
@@ -483,10 +508,11 @@ export function useWorkspace() {
   const exportWorkspace = useCallback(() => {
     if (!viewRef.current.loaded || viewBoundary.current !== boundaryRef.current || viewRef.current.owner !== ownerRef.current) return JSON.stringify({ notice: 'Wait for your current workspace to finish loading before exporting.' });
     const currentArchive = archiveRef.current.owner === ownerRef.current ? archiveRef.current : undefined;
-    const archiveNotice = currentArchive?.error ?? (currentArchive?.loading ? 'The collected history is still loading. This export contains only the records loaded so far.' : null);
+    const currentPipeline = pipelineCardsRef.current?.boundary === boundaryRef.current ? pipelineCardsRef.current : undefined;
+    const archiveNotice = currentArchive?.error ?? currentPipeline?.error ?? (currentArchive?.loading ? 'The collected history is still loading. This export contains only the records loaded so far.' : null);
     return JSON.stringify({
       ...persistedState.current,
-      archivedUpdates: currentArchive?.updates ?? [],
+      archivedUpdates: mergePipelineReaderCards(currentArchive?.updates ?? [], currentPipeline?.updates ?? [], persistedState.current.followedSourceIds),
       ...(archiveNotice ? { archiveNotice } : {}),
       exportedAt: new Date().toISOString(),
       notice: 'Contains your private workspace and collected source material. Collection does not establish complete coverage or AI analysis.',
@@ -511,7 +537,10 @@ export function useWorkspace() {
     setArchive(previous => previous.owner === owner ? { ...previous, loading: true } : { owner, updates: [], error: null, loading: true });
     try {
       const { updates, rejected } = await readWorkspaceArchive(client, owner, viewRef.current.state.customSources, abort.signal);
-      if (stillCurrent()) setArchive({ owner, updates, error: rejectedArchiveMessage(rejected) });
+      if (stillCurrent()) {
+        setArchive({ owner, updates, error: rejectedArchiveMessage(rejected) });
+        setArchiveRefreshEpoch(value => value + 1);
+      }
     } catch (archiveLoadError) {
       if (stillCurrent()) setArchive(previous => ({ owner, updates: previous.owner === owner ? previous.updates : [], error: `Collected history could not be loaded: ${messageFor(archiveLoadError)} Your sources, local changes and collection are preserved. Retry to refresh history only.` }));
     } finally { if (archiveRetryAbort.current === abort) archiveRetryAbort.current = null; }

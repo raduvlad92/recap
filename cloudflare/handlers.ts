@@ -5,6 +5,7 @@ import activity from '../netlify/functions/collection-activity.mts';
 import reconciliation from '../netlify/functions/content-analysis-reconciliation.mts';
 import status from '../netlify/functions/content-analysis-status.mts';
 import briefings from '../netlify/functions/daily-briefings.mts';
+import pipelineReaderCards from '../netlify/functions/pipeline-reader-cards.mts';
 import health from '../netlify/functions/health.mts';
 import learning from '../netlify/functions/keyword-learning.mts';
 import production from '../netlify/functions/keyword-production.mts';
@@ -18,7 +19,7 @@ export type Handler = (request: Request) => Promise<Response>;
 export const handlers: Record<string, Handler> = {
   admin, catalogue, collect, 'collection-activity': activity, 'account-deletion': accountDeletion,
   'content-analysis-reconciliation': reconciliation, 'content-analysis-status': status,
-  'daily-briefings': briefings, health, 'keyword-learning': learning,
+  'daily-briefings': briefings, 'pipeline-reader-cards': pipelineReaderCards, health, 'keyword-learning': learning,
   'keyword-production': production, 'keyword-recovery': recovery,
   'reminder-events': events, 'reminder-unsubscribe': unsubscribe, 'source-metadata': metadata,
 };

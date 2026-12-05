@@ -8,6 +8,11 @@ import { composeDailyBriefing } from '../netlify/functions/_shared/daily-briefin
 const available = ['initdb', 'pg_ctl', 'psql'].every(bin => { try { execFileSync(bin, ['--version'], { stdio: 'ignore' }); return true; } catch { return false; } });
 const q = (s: string) => "'" + s.replaceAll("'", "''") + "'", j = (v: unknown) => q(JSON.stringify(v)) + '::jsonb';
 const owner = 'daily-fixture-owner', stranger = 'daily-fixture-other';
+const pipelineChannel = 'UCeeFfhMcJa1kjtfZAGskOCA';
+const pipelineVideo = 'abcdEFGH123';
+const pipelineFinding = 'The AeroBox has a removable filter.';
+const pipelineQuote = 'AeroBox has a removable filter. It can be cleaned separately.';
+const pipelineHash = createHash('sha256').update(pipelineQuote.replace('. It', '.\nIt')).digest('hex');
 const continuityMigration = '20261031013730_daily_briefing_continuity.sql';
 const ownerPilotMigration = '20261202164215_owner_daily_briefing_pilot.sql';
 const content = 'The AeroBox device uses less power in the reported test. This is a bounded fixture and not a real source.';
@@ -57,12 +62,17 @@ describe.skipIf(!available)('persisted daily briefings, disposable PostgreSQL', 
     sql(journaled);
     expect(sql(`select encode(sha256(convert_to(statements[1],'UTF8')),'hex')
       from supabase_migrations.schema_migrations where version='20261202164215';`)).toBe(pilotDigest);
+    for (const migration of ['0001_pipeline_foundation.sql', '0002_pipeline_reader_snapshots.sql']) {
+      sql(readFileSync(new URL('../pipeline/db/migrations/' + migration, import.meta.url), 'utf8'));
+    }
     expect(candidate()).toMatchObject({ readerId: owner });
     cutoff = sql(`select to_char(clock_timestamp()at time zone'UTC','YYYY-MM-DD"T"HH24:MI:SS.US"Z"');`);
     periodStart = new Date(Date.parse(cutoff) - 86400000).toISOString(); day = cutoff.slice(0, 10); sourcePublished = new Date(Date.parse(cutoff) - 3600000).toISOString();
   }, 40000);
   beforeEach(() => {
-    sql(`truncate public.social_collection_deliveries,public.social_collection_items,public.social_collection_jobs,public.social_collection_consumers,public.social_collection_sources cascade;
+    sql(`delete from public.pipeline_videos;
+      update public.pipeline_services set enabled=false where name='recap';
+      truncate public.social_collection_deliveries,public.social_collection_items,public.social_collection_jobs,public.social_collection_consumers,public.social_collection_sources cascade;
       truncate public.collection_jobs cascade;truncate public.collection_budget_reservations cascade;
       update public.social_collection_platforms set enabled=false;
       truncate public.reader_workspaces cascade;truncate public.reader_source_updates cascade;truncate public.reader_collection_policies cascade;truncate public.admin_analysis_reviews cascade;
@@ -88,6 +98,68 @@ describe.skipIf(!available)('persisted daily briefings, disposable PostgreSQL', 
     expect(c.input.sources[0].state).toBe('checked'); expect(finish(c)).toBe(c.id);
     expect(service(`select record::text from public.reader_source_updates where user_id=${q(owner)};`)).toBe(before);
     expect(data(`select snapshot from public.daily_briefings where id=${q(c.id)};`).languageMode).toBe('original_approved_wording');
+  });
+  function seedPipeline() {
+    sql(`update public.reader_workspaces set state=jsonb_set(state,'{customSources,0,url}',${j('https://www.youtube.com/channel/' + pipelineChannel)}) where user_id=${q(owner)};
+      insert into public.pipeline_videos(video_id,channel_id,title,url,published_at,discovered_at,is_short) values
+        (${q(pipelineVideo)},${q(pipelineChannel)},'v2 fixture video',${q(record.url)},${q(sourcePublished)},${q(sourcePublished)},false),
+        ('abcdefghijk','UChIs72whgZI9w6d6FhwGGHA','Unfollowed fixture','https://www.youtube.com/watch?v=abcdefghijk',${q(sourcePublished)},${q(sourcePublished)},false);
+      insert into public.pipeline_transcripts(video_id,status,segments,segment_count,char_count,text_sha256,ready_at,updated_at) values
+        (${q(pipelineVideo)},'ready','[{"i":1,"start":15,"text":"AeroBox has a removable filter."},{"i":2,"start":21,"text":"It can be cleaned separately."}]',
+          2,61,${q(pipelineHash)},${q(sourcePublished)},${q(sourcePublished)});
+      insert into public.pipeline_takeaways(video_id,version,position,text,segment_from,segment_to,quote,start_seconds,created_at) values
+        (${q(pipelineVideo)},'tk1',1,${q(pipelineFinding)},1,2,${q(pipelineQuote)},15,${q(sourcePublished)}),
+        (${q(pipelineVideo)},'tk1',2,'A statement awaiting a decision.',1,2,${q(pipelineQuote)},15,${q(sourcePublished)}),
+        (${q(pipelineVideo)},'tk1',3,'A checked statement with stale evidence.',1,2,'A different quote entirely.',15,${q(sourcePublished)});
+      insert into public.pipeline_keywords(video_id,version,name,kind,relevance,segments,created_at) values
+        (${q(pipelineVideo)},'kw1','AeroBox','topic',1,array[1],${q(sourcePublished)}),
+        (${q(pipelineVideo)},'kw1','separately','other',0.5,array[2],${q(sourcePublished)});
+      insert into public.pipeline_verdicts(item_type,item_id,video_id,checker_version,verdict,created_at)
+        select 'takeaway',id,video_id,'ck1',case when position=2 then 'borderline' else 'pass' end,${q(sourcePublished)}::timestamptz from public.pipeline_takeaways
+        union all select 'keyword',id,video_id,'ck1',case when name='AeroBox' then 'pass' else 'borderline' end,${q(sourcePublished)}::timestamptz from public.pipeline_keywords;`);
+  }
+  const cards = (reader = owner) => data(`select public.pipeline_reader_cards(${q(reader)});`);
+  const togglePipeline = (enabled: boolean) => sql(`update public.pipeline_services set enabled=${enabled} where name='recap';`);
+  it('keeps both paths on the old mode by default and finishes a legacy claim made before the switch', () => {
+    seedPipeline();
+    expect(cards()).toEqual({ enabled: false, videos: [] });
+    const old = claim();
+    expect(old.input.pipeline).toBeUndefined();
+    expect(old.input.updates[0].findings[0].text).toBe(finding.text);
+    togglePipeline(true);
+    expect(finish(old)).toBe(old.id);
+    expect(data(`select snapshot->>'pipeline' from public.daily_briefings where id=${q(old.id)};`)).toBeNull();
+  });
+  it('uses the same published, followed evidence in cards and the new snapshot and preserves it after rollback', () => {
+    seedPipeline(); togglePipeline(true);
+    expect(cards().videos).toHaveLength(1);
+    expect(cards().videos[0]).toMatchObject({ videoId: pipelineVideo, takeaways: [{ text: pipelineFinding }], keywords: ['AeroBox'] });
+    expect(cards(stranger).videos).toEqual([]);
+    expect(() => own(`select public.pipeline_reader_cards(${q(owner)});`, stranger)).toThrow();
+    const c = claim();
+    expect(c.input.pipeline).toBe('v2');
+    expect(c.input.sources[0].state).toBe('unknown');
+    expect(c.input.updates).toHaveLength(1);
+    expect(c.input.updates[0]).toMatchObject({ updateId: cards().videos[0].updateId, topics: ['AeroBox'], findings: [{ text: pipelineFinding, citation: {
+      contentHash: pipelineHash, evidenceQuote: pipelineQuote, pipelineV2: { videoId: pipelineVideo, version: 'tk1', checkerVersion: 'ck1', segmentFrom: 1, segmentTo: 2 },
+    } }] });
+    const result = composeDailyBriefing(c.input);
+    expect(result.snapshot.topics[0].title).toBe('AeroBox');
+    togglePipeline(false);
+    expect(cards().enabled).toBe(false);
+    expect(finish(c, result)).toBe(c.id);
+    expect(data(`select snapshot from public.daily_briefings where id=${q(c.id)};`)).toEqual(result.snapshot);
+  });
+  it('excludes checker work after cutoff and refuses a superseded v2 citation at finish', () => {
+    seedPipeline(); togglePipeline(true);
+    sql(`update public.pipeline_verdicts set owner_decision='approve',owner_decided_at=${q(new Date(Date.parse(cutoff) + 60_000).toISOString())}
+      where item_type='takeaway' and verdict='borderline';`);
+    const c = claim();
+    expect(c.input.updates[0].findings.map((item: typeof finding) => item.text)).toEqual([pipelineFinding]);
+    sql(`update public.pipeline_verdicts set owner_decision='reject', owner_decided_at=clock_timestamp()
+      where item_type='takeaway' and verdict='pass';`);
+    expect(() => finish(c)).toThrow(/Published v2 daily source changed/);
+    expect(service('select count(*) from public.daily_briefings;')).toBe('0');
   });
   it('does not consume unapproved or stale-hash source text', () => {
     sql('delete from public.admin_analysis_reviews;');

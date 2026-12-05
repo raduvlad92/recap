@@ -3,7 +3,7 @@ import type { PipelineHealth } from './pipeline-health';
 /** A persisted reader-private briefing. Wording is copied from approved source
  * findings; grouping does not confer approval on new generated claims. */
 export type DailyBriefingStatus = 'ready' | 'partial' | 'quiet' | 'awaiting_review' | 'failed' | 'deleted';
-export interface DailyBriefingCitation {
+interface DailyBriefingCitationSource {
   updateId: string;
   sourceId: string;
   sourceName: string;
@@ -12,10 +12,13 @@ export interface DailyBriefingCitation {
   publishedAt: string;
   contentHash: string;
   evidenceQuote: string;
-  reviewId: string;
   findingKey: string;
   lateArrival: boolean;
 }
+export type DailyBriefingCitation = DailyBriefingCitationSource & (
+  { reviewId: string; pipelineV2?: never } |
+  { reviewId?: never; pipelineV2: { videoId: string; itemId: string; version: string; checkerVersion: string; segmentFrom: number; segmentTo: number } }
+);
 export interface DailyBriefingPoint { text: string; citations: DailyBriefingCitation[] }
 export interface DailyBriefingTopic { title: string; points: DailyBriefingPoint[]; updatedSourceCount: number }
 export interface DailyBriefingUpdate {
@@ -49,6 +52,7 @@ export interface DailyBriefingCoverage {
 }
 export interface DailyBriefingSnapshot {
   version: 1;
+  pipeline?: 'v2';
   mode: 'approved_findings';
   languageMode: 'original_approved_wording';
   localDate: string;

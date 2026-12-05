@@ -79,3 +79,11 @@ The founder kept total monthly spending at $20. The current pipeline keeps its o
 1. Discovery and Transcripts run beside the current collection on the three pilot channels.
 2. Takeaways, Keywords and Checker run on the same videos; the test set compares old and new.
 3. Reader cards and the daily recap read the published views; the old workers are switched off and removed.
+
+### Reader and recap preparation
+
+`pipeline_services.enabled` on the `recap` row selects the published views for both surfaces. The row starts off. Enable it only after the comparison and switch decision. To roll back, set the same row back to `false` and reload the reader. A daily claim keeps its inputs across lease retries, and saved days keep their original wording and citations across either change.
+
+The pilot matches followed YouTube sources by canonical channel ID or a stored resolution for the same source URL. Reader cards can show newly discovered v2 videos and reuse the IDs of matching archive cards. The daily scheduler still delivers at the existing cutoff. In v2 mode it admits only eligible published findings available by that cutoff, records item and checker versions with exact quotes, and keeps legacy inputs for sources outside v2. Feed discovery is shown as partial coverage. The separate v2 self-check and retiring the old Workers remain phase 3 work.
+
+Migration `0002_pipeline_reader_snapshots` requires the existing workspace and daily briefing schema. Rehearse it with both generations before applying. Release the compatible website and briefing Worker with the `recap` row still off before considering a switch.

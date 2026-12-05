@@ -25,7 +25,8 @@ Rebuild collection and analysis as independent services next to the current pipe
 
 ## Phase 3 · Switch and clean up — about a week
 
-- [ ] Reader cards and the daily recap read `pipeline_published_takeaways` and `pipeline_published_keywords`; a Daily recap service replaces the old briefing worker.
+- [ ] Review the default-off reader and daily recap integration. After the comparison and switch decision, enable it and verify the site and scheduled recap.
+- [ ] Add the v2 self-check and move scheduling to the Daily recap service.
 - [ ] Owner review screen for borderline items in the new tables.
 - [ ] Turn off the old collection and analysis workers; remove the old analysis versions, the release pause machinery and per-reader analysis; reclaim database space (373 MB of the plan's 500 MB today).
 - [ ] Channels become data: switch on catalogue channels by adding rows to `pipeline_channels`, budget permitting.
