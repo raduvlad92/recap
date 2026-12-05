@@ -1,0 +1,57 @@
+import { describe, expect, it, vi } from 'vitest';
+import { createAdminHandler } from '../netlify/functions/_shared/admin-handler';
+import { CollectionError } from '../netlify/functions/_shared/security';
+
+const endpoint = 'https://app.example/api/admin?section=pipeline-reviews';
+const decision = {
+  action: 'pipeline_review', item_type: 'takeaway', item_id: '9007199254740993',
+  checker_version: 'ck3', revision: '255', decision: 'approve',
+};
+const patch = (body: Record<string, unknown>) => new Request(endpoint, {
+  method: 'PATCH', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body),
+});
+
+describe('pipeline owner reviews through the private admin handler', () => {
+  it('rejects a reader for both listing and deciding before reaching the database', async () => {
+    const db = vi.fn();
+    const handler = createAdminHandler({
+      authorize: async () => { throw new CollectionError(403, 'admin_required', 'Administrator access required.'); },
+      db,
+    });
+    expect((await handler(new Request(endpoint))).status).toBe(403);
+    expect((await handler(patch(decision))).status).toBe(403);
+    expect(db).not.toHaveBeenCalled();
+  });
+
+  it('loads the private queue only and paginates it', async () => {
+    const query = { select: vi.fn().mockReturnThis(), order: vi.fn().mockReturnThis(), range: vi.fn().mockReturnThis(),
+      overrideTypes: vi.fn().mockResolvedValue({ data: [], count: 21, error: null }) };
+    const from = vi.fn().mockReturnValue(query);
+    const response = await createAdminHandler({ authorize: async () => 'owner', db: (() => ({ from })) as never })(
+      new Request(endpoint + '&page=1&status=pass'),
+    );
+    expect(from).toHaveBeenCalledWith('pipeline_owner_review_queue');
+    expect(query.range).toHaveBeenCalledWith(20, 39);
+    expect(response.headers.get('cache-control')).toBe('no-store');
+    expect(await response.json()).toEqual({ pipelineReviews: [], total: 21, page: 1, pageSize: 20 });
+  });
+
+  it('persists the selected decision against the exact verdict without rounding the ID', async () => {
+    const rpc = vi.fn().mockResolvedValue({ data: true, error: null });
+    const handler = createAdminHandler({ authorize: async () => 'owner', db: (() => ({ rpc })) as never });
+    const response = await handler(patch(decision));
+    expect(response.status).toBe(200);
+    expect(rpc).toHaveBeenCalledWith('pipeline_decide_owner_review', {
+      p_item_type: 'takeaway', p_item_id: '9007199254740993', p_checker_version: 'ck3', p_revision: '255', p_decision: 'approve',
+    });
+    expect((await response.json()).pipelineDecision).toMatchObject({ item_id: decision.item_id, decision: 'approve' });
+  });
+
+  it('refuses invalid targets and reports a stale or resolved verdict as a conflict', async () => {
+    const rpc = vi.fn().mockResolvedValue({ data: false, error: null });
+    const handler = createAdminHandler({ authorize: async () => 'owner', db: (() => ({ rpc })) as never });
+    expect((await handler(patch({ ...decision, item_id: '9223372036854775808' }))).status).toBe(400);
+    expect(rpc).not.toHaveBeenCalled();
+    expect((await handler(patch(decision))).status).toBe(409);
+  });
+});

@@ -7,6 +7,7 @@ import { collectionHealth } from './collect-handler';
 import type { AdminChannelIdentity, CollectionJobRecord } from '../../../src/lib/admin-types';
 import { listKeywordReviews, reviewKeyword } from './keyword-admin';
 import { listContentReviews, readContentReview, decideContentReview, applyVideoReviews } from './content-review-admin';
+import { listPipelineReviews, decidePipelineReview } from './pipeline-review-admin';
 import { activityQuery, readCollectionActivity } from './collection-activity';
 import { readAnalysisSettings, saveAnalysisModel } from './analysis-settings-admin';
 import { checkOpenRouterConnection } from './content-analysis-runtime';
@@ -50,6 +51,7 @@ export function createAdminHandler(overrides: Partial<Dependencies>={}) {
     if(body.action==='keyword') return success(await reviewKeyword(db,body,adminId));
     if(body.action==='apply_video_reviews') return success(await applyVideoReviews(db,body,adminId));
     if(body.action==='review') return success(await decideContentReview(db,body,adminId));
+    if(body.action==='pipeline_review') return success(await decidePipelineReview(db,body));
     const id=exactText(body.id,160),expected=exactText(body.expectedUpdatedAt,60);
     if(!id||!expected||!Number.isFinite(Date.parse(expected))) throw new CollectionError(400,'invalid_input','Reload the record before editing.');
     if(body.action==='creator') {
@@ -68,6 +70,7 @@ export function createAdminHandler(overrides: Partial<Dependencies>={}) {
    if(section==='keywords') return success(await listKeywordReviews(db,url,page,adminId));
    if(section==='reviews') return success(await listContentReviews(db,url,page,adminId));
    if(section==='review') return success(await readContentReview(db,url,adminId));
+   if(section==='pipeline-reviews') return success(await listPipelineReviews(db,page));
    if(section==='costs') {
     const filters=activityQuery(url,true);
     const [report, monthlyProviderBudget]=await Promise.all([readCollectionActivity(db,filters,deps.env),readMonthlyProviderBudget(db)]);
