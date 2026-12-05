@@ -4,6 +4,30 @@ Start each session with STATUS.md and PLAN.md (one page each) and the newest ent
 
 The founder is not a developer. Explain conclusions in plain language, research factual questions independently, and recommend an answer when a business decision is needed. Keep interview rounds short and respect settled answers.
 
+## Speed rules (founder, 5 December 2026)
+
+The founder found the project far too slow and asked that it never become slow again. These rules come before everything below. CI enforces the parts it can, through `scripts/speed-rules.mjs` and `pipeline/test/speed-contract.test.ts`.
+
+- **Who builds.** Claude threads build therecap. The founder said: "rewrite the memory and plan for this project so that openai cannot make it slow again". Codex/OpenAI agents are not assigned to therecap, and the ProjectManager does not run lanes here. A Codex agent that the founder opens directly does only what the founder asks in that thread, and follows these rules.
+- **Ship small; merge when the checks pass.** One change per pull request. Nothing waits for:
+  - release windows or release trains;
+  - quiet periods or merge freezes;
+  - observation windows or 72-hour clocks.
+
+  None of these exist any more.
+- **Nothing pauses everything.** Each pipeline service deploys on its own, and a failing service stops only itself.
+- **The founder approves only four things:**
+  - spending above the budget;
+  - deleting production data;
+  - contacting customers;
+  - new subscriptions or paid plans.
+
+  Everything else goes ahead without asking. List any action only the founder can take in docs/v0/MORNING.md, once.
+- **Proof matches the risk.** Tests and CI prove code. A live check is one short read of the result, such as one query or one page, not a campaign. Write evidence only when money is spent or data is deleted.
+- **Timebox.** If something blocks you for more than 30 minutes, write one line in PLAN.md, or in MORNING.md if only the founder can unblock it, and move on to the next item.
+- **Don't build process.** Add no new gates, holds, reservations, approval queues, scheduled check-ins or status ceremonies unless the founder asks for one by name.
+- **Keep the guards.** Never weaken or remove the speed-rules script, the speed-contract tests or their CI jobs. Never merge with failing checks, and don't use `gh pr merge --admin`. The only exception is when the founder asks in writing.
+
 ## Founder product decisions
 
 - Aim for rapid growth. Explore consultants, marketing/brand-monitoring buyers and general readers; choose a focus from evidence.
@@ -21,17 +45,18 @@ The founder is not a developer. Explain conclusions in plain language, research 
 
 - Collection and analysis are being rebuilt as independent services in `pipeline/`: Discovery, Transcripts, Takeaways, Keywords and Checker, then Daily recap. Each has its own queue, schedule, on/off switch, monthly budget and deployment, writes only its own tables, and processes each video once for all readers. Follow docs/pipeline/DESIGN.md.
 - Do not add features to the old pipeline (the collection and analysis code in netlify/functions/_shared, cloudflare/jobs.ts and their SQL functions). Change it only for security, data loss, or to keep the current pilot working until the switch.
-- Ship small changes often. A pipeline service deploys on its own without pausing anything else; there is no global pause, epoch fence or 72-hour observation for pipeline releases. The old release controller still governs the old Workers until they are retired.
+- Website deploys still run through the old release workflow until the old workers are retired. That is automatic, and nobody waits for it.
 - Spending: hard limits at the providers (OpenRouter key, Apify account) plus each service's monthly budget in `pipeline_services`. Total monthly spending stays at $20 until the founder changes it. Record actual charges and mark estimates as estimates. No per-call holds or reservations in new code, and no new supplier subscriptions without the founder.
 - Pipeline database changes go in pipeline/db/migrations, are rehearsed with pipeline/db/rehearse.sh and applied with pipeline/db/apply.sh. Business rules live in TypeScript; SQL holds tables, constraints and small atomic claims.
 - `npm run check` in pipeline/ must pass. Before changing a model or prompt that readers see, compare versions on the labelled test set.
 
 ## Records (keep them short)
 
-- STATUS.md and PLAN.md stay one page each. Edit them in place; replace outdated text instead of appending.
+- STATUS.md and PLAN.md stay one page each. Edit them in place, replacing outdated text instead of appending. Don't keep running logs, receipts, per-step timestamps or forensic notes in Git.
+- PLAN.md shows who owns each item. Put your thread name on an item before you start it, so two threads never build the same thing.
 - Add a dated entry to docs/DECISIONS.md only for founder decisions.
-- Write evidence only for operations that spend money or delete or overwrite production data: what ran, what it cost, what changed. Put it in the pull request or a short file under docs/evidence/.
-- Owner actions go in docs/v0/MORNING.md as a short checklist. Do not ask the founder again for permissions already given.
+- Write evidence only for operations that spend money or delete or overwrite production data: what ran, what it cost and what changed. Put it in the pull request, or in a short file under docs/evidence/.
+- Owner actions go in docs/v0/MORNING.md as a short checklist. Don't ask the founder again for permissions already given.
 - Add ADRs only for consequential decisions with a real trade-off. Keep GLOSSARY.md free of implementation details.
 
 ## Honesty
