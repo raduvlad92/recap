@@ -56,6 +56,7 @@
 .ra-pipeline-review { padding: clamp(14px, 2vw, 22px); overflow-wrap: anywhere; }
 .ra-pipeline-review-meta { display: flex; flex-wrap: wrap; gap: 2px 14px; color: var(--ra-muted); font-size: 12px; }
 .ra-pipeline-review h2 { margin: 4px 0; font-size: 16px; }
+.ra-pipeline-reason { margin: 4px 0 0; max-width: 76ch; }
 .ra-pipeline-review > a { color: var(--ra-teal); text-decoration: underline; }
 .ra-pipeline-review blockquote { max-width: 76ch; margin: 12px 0 0; padding: 3px 12px; border-left: 2px solid #8ba18a; }
 .ra-pipeline-review blockquote span { display: block; color: var(--ra-muted); font-size: 12px; }
