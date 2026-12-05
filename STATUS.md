@@ -30,9 +30,8 @@ On 5 December the founder approved rebuilding collection and analysis as indepen
   - time: under 30 minutes (old: about 65 hours).
   - The new pipeline wins on all four measures, so the website switches when the reader code is ready.
 - **Cost:** $0.88 in total today including both versions and re-checks; steady state is about **$0.035 per video** (transcript $0.004, takeaways $0.022, keywords $0.0015, checks $0.008). From discovery to checked takeaways took about five minutes.
-- **Not yet visible on the website.** The new results sit in `pipeline_published_takeaways` and `pipeline_published_keywords`. Two pull requests, drafted by Codex this morning and now being finished here, connect them:
-  - #104, the owner review screen;
-  - #105, reader cards and the daily recap, behind a switch.
+- **Owner review screen:** Administration → Pipeline v2 review lists the borderline items for the active versions, with the cited transcript lines. Approve publishes an item; Reject withholds it (#104).
+- **Not yet visible to readers.** The new results sit in `pipeline_published_takeaways` and `pipeline_published_keywords`. Reader cards and the daily recap will connect through #105, behind a switch.
 - **Live check, 09:29 UTC:**
   - all three feeds were checked at 09:15 and were healthy;
   - there have been no new uploads since this morning's 11;

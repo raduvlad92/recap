@@ -9,7 +9,6 @@
 
 ## Now
 
-- [ ] **Owner review screen** for borderline items in the new tables. Codex drafted it as PR #104. Owner: Speed Up Video Recaps thread.
 - [ ] **Website cards and daily recap read the new published items**, behind a switch that stays off until the founder approves. Codex drafted it as PR #105. Owner: Speed Up Video Recaps thread.
 
 ## Next
@@ -32,6 +31,7 @@
   - `tk2` and `ck3` are active;
   - on the 10 pilot videos, 65% of takeaways and 81% of keywords pass;
   - cost is about $0.035 per video.
+- **5 December, owner review screen.** Administration → Pipeline v2 review lists borderline items for the active versions, with the cited transcript lines. Approve or Reject decides each one (#104).
 - **5 December, same-video comparison.** The new pipeline beat the old one on accuracy, coverage, cost and time, so under decision 1 the website switches once its reader code is ready ([comparison](docs/pipeline/COMPARISON.md)).
 - **5 December, speed rules.**
   - Claude builds therecap; the ProjectManager's Codex lanes are retired.
