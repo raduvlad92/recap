@@ -1,0 +1,143 @@
+{
+  "schemaVersion": 1,
+  "description": "First Pipeline v2 transcript batch. Reference labels are agent-authored from retained segments. See PHASE-2-COMPARISON.md for the accuracy rubric and denominators.",
+  "observedThroughUtc": "2026-12-05T05:55:13Z",
+  "excluded": [
+    {
+      "videoId": "z2pKbYKWgDs",
+      "reason": "The discovery row was flagged as a Short and has no v2 transcript or comparison output."
+    }
+  ],
+  "videos": [
+    {
+      "videoId": "5Ea2LyiryRY",
+      "channel": "TechLinked",
+      "v2TranscriptSha256": "663500f4a68524fcfe72bf3a4482cc11863822a67727e1ff849cd95ff4aca9df",
+      "legacyTranscriptSha256": "5f05451b07e3db94f90a776544201e8306e683eacfd0858b2091274f4719d41d",
+      "segments": 22,
+      "takeawayLabels": [{"from":1,"to":2,"label":"Google plans to display contact details worldwide for Play Store traders offering apps in Europe, while Apple limits visibility to EU users.","matches":[]},{"from":5,"to":7,"label":"Reuters reported a Cloud One intrusion; impact and any theft remained unknown.","matches":[]}],
+      "keywordLabels": [{"from":1,"to":1,"label":"Google Play Store","matches":{"oldPosition":null,"kw1Position":7}},{"from":1,"to":2,"label":"developer contact disclosure","matches":{"oldPosition":null,"kw1Position":null}},{"from":5,"to":5,"label":"Cloud One","matches":{"oldPosition":null,"kw1Position":3}},{"from":14,"to":15,"label":"Nvidia Blackwell","matches":{"oldPosition":null,"kw1Position":4}},{"from":16,"to":16,"label":"Neuralink","matches":{"oldPosition":null,"kw1Position":5}}],
+      "takeawayExceptions": [{"item":"old/1","result":"C","reason":"The quoted wording leaves the legal trader category unidentified."}],
+      "keywordExceptions": {"old":{"1":"U","4":"P","5":"P","8":"P","13":"U","15":"P"},"kw1":{}},
+      "eligible": {"old":{"takeaways":[1,2],"keywords":[1,2,3,4,5,6,7,8,9,10,11,12,13,14,15]},"tk1/ck1":{"takeaways":[2,3,5],"keywords":[1,2,3,4,5,6,7,8,9,10,12,13,15]},"tk2/ck2":{"takeaways":[2,4,5],"keywords":null},"tk2/ck3":{"takeaways":[2,4,5],"keywords":[1,2,3,4,5,6,7,8,9,10,11,12,13,14,15]}},
+      "receipt": {"old":{"analysisUsd":0.090461088,"allocatedCollectionUsd":0.0159,"firstTakeawaySeconds":548000.26,"firstKeywordSeconds":507849.416},"tk1/ck1":{"allocatedTranscriptUsd":0.004,"takeawayLegUsd":0.02341,"keywordLegUsd":0.018425,"firstTakeawaySeconds":306.068,"firstKeywordSeconds":313.656},"tk2/ck2":{"allocatedTranscriptUsd":0.004,"takeawayLegUsd":0.023827,"keywordLegUsd":null,"firstTakeawaySeconds":1061.975,"firstKeywordSeconds":null},"tk2/ck3":{"allocatedTranscriptUsd":0.004,"takeawayLegUsd":0.018326,"keywordLegUsd":0.003415,"firstTakeawaySeconds":1700.742,"firstKeywordSeconds":1736.684}}
+    },
+    {
+      "videoId": "bqzkO9C5rIw",
+      "channel": "TechLinked",
+      "v2TranscriptSha256": "82de922e59a4b02c62be8848ddd610201e12b0c88caa76307492bf525b9cc322",
+      "legacyTranscriptSha256": "496cff8b73dd74ba9f5689f6e2574d647671a3a0ffe6bd04cc7c58d1e3f2d77d",
+      "segments": 25,
+      "takeawayLabels": [{"from":10,"to":13,"label":"Valve cancelled the upcoming Steam NextFest after a surge in submissions outpaced review.","matches":[]},{"from":18,"to":18,"label":"Google announced an AI-training opt-out that would let users keep search history on; it would not remove data already in models.","matches":["tk1/5","tk2/5"]}],
+      "keywordLabels": [{"from":2,"to":2,"label":"Nvidia","matches":{"oldPosition":10,"kw1Position":3}},{"from":7,"to":9,"label":"recursive self-improvement","matches":{"oldPosition":15,"kw1Position":9}},{"from":10,"to":13,"label":"Steam NextFest","matches":{"oldPosition":9,"kw1Position":4}},{"from":18,"to":18,"label":"Google","matches":{"oldPosition":6,"kw1Position":8}},{"from":19,"to":21,"label":"My Support spyware","matches":{"oldPosition":null,"kw1Position":11}}],
+      "takeawayExceptions": [{"item":"tk1/1","result":"U","reason":"The personal name has conflicting renderings in the saved transcript."},{"item":"tk2/2","result":"U","reason":"The cited segment omits the speaker's name and the surrounding transcript uses inconsistent renderings."},{"item":"tk2/3","result":"U","reason":"The speaker's name has inconsistent renderings in adjacent segments."}],
+      "keywordExceptions": {"old":{"4":"P","12":"P","14":"U"},"kw1":{"6":"U","7":"U"}},
+      "eligible": {"old":{"takeaways":[1],"keywords":[1,2,3,4,5,6,7,8,9,10,11,12,13,14,15]},"tk1/ck1":{"takeaways":[1,5],"keywords":[2,3,5,8,9,10,11,12,13,14,15]},"tk2/ck2":{"takeaways":[3,5],"keywords":null},"tk2/ck3":{"takeaways":[2,3,5],"keywords":[2,3,5,6,7,8,9,10,11,12,13,14,15]}},
+      "receipt": {"old":{"analysisUsd":0.08281078,"allocatedCollectionUsd":0.004,"firstTakeawaySeconds":58387.189,"firstKeywordSeconds":18225.045},"tk1/ck1":{"allocatedTranscriptUsd":0.004,"takeawayLegUsd":0.023941,"keywordLegUsd":0.020539,"firstTakeawaySeconds":303.734,"firstKeywordSeconds":308.895},"tk2/ck2":{"allocatedTranscriptUsd":0.004,"takeawayLegUsd":0.03083,"keywordLegUsd":null,"firstTakeawaySeconds":1065.718,"firstKeywordSeconds":null},"tk2/ck3":{"allocatedTranscriptUsd":0.004,"takeawayLegUsd":0.032368,"keywordLegUsd":0.003518,"firstTakeawaySeconds":1695.842,"firstKeywordSeconds":2296.165}}
+    },
+    {
+      "videoId": "LNDYaNO69EU",
+      "channel": "TechLinked",
+      "v2TranscriptSha256": "8a73146ad102432d528b81c743f73b5d159df407b7641a5b68766d9b22343869",
+      "legacyTranscriptSha256": null,
+      "segments": 20,
+      "takeawayLabels": [{"from":1,"to":3,"label":"The NSA urged national-security operators to speed up adoption of post-quantum encryption.","matches":["tk1/1","tk2/1"]},{"from":4,"to":5,"label":"Claims that a frontier lab had broken RSA 2048 were unconfirmed and disputed by insiders cited by the Financial Times.","matches":["tk2/3"]}],
+      "keywordLabels": [{"from":1,"to":1,"label":"NSA","matches":{"oldPosition":null,"kw1Position":2}},{"from":1,"to":5,"label":"post-quantum encryption","matches":{"oldPosition":null,"kw1Position":1}},{"from":2,"to":5,"label":"RSA 2048","matches":{"oldPosition":null,"kw1Position":4}},{"from":3,"to":5,"label":"Anthropic","matches":{"oldPosition":null,"kw1Position":5}},{"from":9,"to":11,"label":"GTA 6 unofficial PC ports","matches":{"oldPosition":null,"kw1Position":null}}],
+      "takeawayExceptions": [{"item":"tk2/4","result":"U","reason":"The speaker name is inconsistent with the other saved clips in this set."},{"item":"tk2/5","result":"Q","reason":"Dropping that the disclosed data was hashed changes the meaning of the exposure."}],
+      "keywordExceptions": {"old":{},"kw1":{"3":"U","15":"U"}},
+      "eligible": {"old":null,"tk1/ck1":{"takeaways":[1,2],"keywords":[1,2,4,5,6,7,8,9,10,11,13,14]},"tk2/ck2":{"takeaways":[1,2,3,4,5],"keywords":null},"tk2/ck3":{"takeaways":[1,2,3,4,5],"keywords":[1,2,3,4,5,6,7,8,9,10,12,13,14,15]}},
+      "receipt": {"old":null,"tk1/ck1":{"allocatedTranscriptUsd":0.004,"takeawayLegUsd":0.019769,"keywordLegUsd":0.019581,"firstTakeawaySeconds":288.652,"firstKeywordSeconds":296.157},"tk2/ck2":{"allocatedTranscriptUsd":0.004,"takeawayLegUsd":0.023699,"keywordLegUsd":null,"firstTakeawaySeconds":1061.986,"firstKeywordSeconds":null},"tk2/ck3":{"allocatedTranscriptUsd":0.004,"takeawayLegUsd":0.018073,"keywordLegUsd":0.003542,"firstTakeawaySeconds":1701.372,"firstKeywordSeconds":2297.245}}
+    },
+    {
+      "videoId": "x8bz5FTpo-Q",
+      "channel": "TechLinked",
+      "v2TranscriptSha256": "b77f61a3a64e294e0832881a3635e2f49378701b54174b1a77619a28ecf5fb05",
+      "legacyTranscriptSha256": "28df5b630f87c8c0a0bb7b5f8d23fb104441c53d61c6d27581241f0ed5942d21",
+      "segments": 19,
+      "takeawayLabels": [{"from":1,"to":2,"label":"TrendForce forecast conventional DRAM price stabilization in mid-to-late 2027, then a drop in 2028.","matches":["old/1","tk1/1","tk2/1"]},{"from":6,"to":7,"label":"GTA VI's second patch removed a glitch that let Series X/S exceed the 30 FPS cap.","matches":[]}],
+      "keywordLabels": [{"from":1,"to":1,"label":"DRAM","matches":{"oldPosition":null,"kw1Position":null}},{"from":1,"to":1,"label":"TrendForce","matches":{"oldPosition":null,"kw1Position":14}},{"from":3,"to":3,"label":"Qualcomm Snapdragon","matches":{"oldPosition":null,"kw1Position":null}},{"from":6,"to":7,"label":"Grand Theft Auto VI","matches":{"oldPosition":1,"kw1Position":1}},{"from":12,"to":13,"label":"Amazon Quick office apps","matches":{"oldPosition":null,"kw1Position":null}}],
+      "takeawayExceptions": [],
+      "keywordExceptions": {"old":{"5":"U","11":"P","12":"P","13":"D","15":"C"},"kw1":{}},
+      "eligible": {"old":{"takeaways":[1,2],"keywords":[1,2,3,4,5,6,7,8,9,10,11,12,13,14,15]},"tk1/ck1":{"takeaways":[1,2,3,4,5],"keywords":[1,2,3,4,5,6,7,8,9,10,11,13,14,15]},"tk2/ck2":{"takeaways":[1,3,4,5],"keywords":null},"tk2/ck3":{"takeaways":[1,2,3,4,5],"keywords":[2,3,4,5,6,7,8,9,10,11,12,13,14,15]}},
+      "receipt": {"old":{"analysisUsd":0.12162532,"allocatedCollectionUsd":0.0053,"firstTakeawaySeconds":144794.562,"firstKeywordSeconds":104651.722},"tk1/ck1":{"allocatedTranscriptUsd":0.004,"takeawayLegUsd":0.022577,"keywordLegUsd":0.018579,"firstTakeawaySeconds":290.301,"firstKeywordSeconds":299.258},"tk2/ck2":{"allocatedTranscriptUsd":0.004,"takeawayLegUsd":0.020294,"keywordLegUsd":null,"firstTakeawaySeconds":1061.69,"firstKeywordSeconds":null},"tk2/ck3":{"allocatedTranscriptUsd":0.004,"takeawayLegUsd":0.021787,"keywordLegUsd":0.003613,"firstTakeawaySeconds":1700.807,"firstKeywordSeconds":2297.38}}
+    },
+    {
+      "videoId": "6UtaGcy2Q2U",
+      "channel": "Gamers Nexus",
+      "v2TranscriptSha256": "ba36e31c8fe07afe24bb26243bce5835ad4bcb22ac22d038f18cc4233b38d697",
+      "legacyTranscriptSha256": "d5f31bfbf69c25bbe8bf0d384b44241b6a8845717dbb313caaecbecd6ea039d8",
+      "segments": 79,
+      "takeawayLabels": [{"from":19,"to":20,"label":"A speaker defended industry coordination as a response to a supply-demand imbalance when asked about circular AI financing.","matches":[]},{"from":69,"to":70,"label":"Asked about Taiwan's Supermicro investigation, Huang said Nvidia insists on compliance and that Supermicro runs its own company.","matches":[]}],
+      "keywordLabels": [{"from":37,"to":37,"label":"Jensen Huang","matches":{"oldPosition":5,"kw1Position":2}},{"from":19,"to":20,"label":"Nvidia","matches":{"oldPosition":8,"kw1Position":1}},{"from":19,"to":20,"label":"circular AI financing","matches":{"oldPosition":null,"kw1Position":13}},{"from":61,"to":62,"label":"export controls","matches":{"oldPosition":null,"kw1Position":5}},{"from":69,"to":70,"label":"Supermicro","matches":{"oldPosition":null,"kw1Position":15}}],
+      "takeawayExceptions": [{"item":"old/1","result":"Q","reason":"The forecast lacks the speaker and the scope of the supply constraint."},{"item":"tk2/1","result":"Q","reason":"The presenter assumes there could be a future antitrust trial or investigation. The bullet reads as if a case is expected as a matter of fact."}],
+      "keywordExceptions": {"old":{"2":"D","7":"U","15":"D"},"kw1":{}},
+      "eligible": {"old":{"takeaways":[1],"keywords":[1,2,3,4,5,6,7,8,9,10,11,12,13,14,15]},"tk1/ck1":{"takeaways":[],"keywords":[1,3,4,5,6,7,8,9,10,11,12,13,14,15]},"tk2/ck2":{"takeaways":[],"keywords":[1,3,4,5,6,7,9,10,11,12,13,14,15]},"tk2/ck3":{"takeaways":[1],"keywords":[1,3,4,5,6,7,9,10,11,12,13,14,15]}},
+      "receipt": {"old":{"analysisUsd":0.267129408,"allocatedCollectionUsd":0.0053,"firstTakeawaySeconds":234794.868,"firstKeywordSeconds":194627.332},"tk1/ck1":{"allocatedTranscriptUsd":0.004,"takeawayLegUsd":0.029282,"keywordLegUsd":0.02305,"firstTakeawaySeconds":null,"firstKeywordSeconds":325.247},"tk2/ck2":{"allocatedTranscriptUsd":0.004,"takeawayLegUsd":0.025974,"keywordLegUsd":0.003646,"firstTakeawaySeconds":null,"firstKeywordSeconds":1112.996},"tk2/ck3":{"allocatedTranscriptUsd":0.004,"takeawayLegUsd":0.03074,"keywordLegUsd":0.003353,"firstTakeawaySeconds":1694.964,"firstKeywordSeconds":1727.16}}
+    },
+    {
+      "videoId": "ou2hxM9-zIE",
+      "channel": "Gamers Nexus",
+      "v2TranscriptSha256": "8dddf18556e50eb5671706027c549b1b61f0b4eb7058a860149bb3f639793886",
+      "legacyTranscriptSha256": "e21f148cdb6b163a05bc3b79181c9e95ecaf524451d65c5a2b9c73a883118868",
+      "segments": 67,
+      "takeawayLabels": [{"from":36,"to":38,"label":"Valve closed the 2 TB Steam Machine waitlist amid parts constraints; existing positions were kept without a unit guarantee.","matches":[]},{"from":41,"to":43,"label":"ASUS said it may move some prebuilt PCs from 16 to 8 GB due to memory costs; the presenter disputed that 8 GB is enough.","matches":[]}],
+      "keywordLabels": [{"from":36,"to":38,"label":"Steam Machine","matches":{"oldPosition":null,"kw1Position":12}},{"from":36,"to":38,"label":"Valve","matches":{"oldPosition":10,"kw1Position":14}},{"from":41,"to":43,"label":"ASUS","matches":{"oldPosition":null,"kw1Position":7}},{"from":41,"to":43,"label":"RAM prices","matches":{"oldPosition":null,"kw1Position":null}},{"from":59,"to":65,"label":"GTA 6 PC emulation","matches":{"oldPosition":null,"kw1Position":null}}],
+      "takeawayExceptions": [{"item":"old/1","result":"Q","reason":"A third-party report is presented as confirmed notification from Nvidia."}],
+      "keywordExceptions": {"old":{"2":"U","15":"D"},"kw1":{"8":"U"}},
+      "eligible": {"old":{"takeaways":[1,2],"keywords":[1,2,3,4,5,6,7,8,9,10,11,12,13,14,15]},"tk1/ck1":{"takeaways":[],"keywords":[1,2,3,4,5,7,8,9,10,11,12,13,14,15]},"tk2/ck2":{"takeaways":[2,3,4,5],"keywords":[1,2,3,4,7,8,9,10,12,13,14,15]},"tk2/ck3":{"takeaways":[2,3,4,5],"keywords":[1,2,3,4,5,6,7,8,9,10,11,12,13,14,15]}},
+      "receipt": {"old":{"analysisUsd":0.104993788,"allocatedCollectionUsd":0.004,"firstTakeawaySeconds":58392.556,"firstKeywordSeconds":18233.781},"tk1/ck1":{"allocatedTranscriptUsd":0.004,"takeawayLegUsd":0.035672,"keywordLegUsd":0.029043,"firstTakeawaySeconds":null,"firstKeywordSeconds":324.458},"tk2/ck2":{"allocatedTranscriptUsd":0.004,"takeawayLegUsd":0.044609,"keywordLegUsd":0.003749,"firstTakeawaySeconds":1071.94,"firstKeywordSeconds":1117.403},"tk2/ck3":{"allocatedTranscriptUsd":0.004,"takeawayLegUsd":0.036639,"keywordLegUsd":0.003062,"firstTakeawaySeconds":1695.546,"firstKeywordSeconds":1725.344}}
+    },
+    {
+      "videoId": "S_heizZNnrc",
+      "channel": "Gamers Nexus",
+      "v2TranscriptSha256": "06d0c08e03a4a65b3c477b6f946c8fdff18bf8f05ef4e4e46cca2d613f884b4d",
+      "legacyTranscriptSha256": "0c5f4660c7ca8832f600597de859048f5dafefc808f0319f36ed25a9965d1f06",
+      "segments": 55,
+      "takeawayLabels": [{"from":24,"to":26,"label":"The review unit needed Lumi software for fan control after the board header did not work and USB yielded mismatched speeds.","matches":["tk2/2"]},{"from":38,"to":39,"label":"At matched noise the 3D Pro improved GPU thermals over the original King 95, while tying it in CPU thermals.","matches":[]}],
+      "keywordLabels": [{"from":24,"to":40,"label":"Montech King 95 3D Pro","matches":{"oldPosition":8,"kw1Position":null}},{"from":24,"to":26,"label":"Lumi Hub","matches":{"oldPosition":15,"kw1Position":1}},{"from":38,"to":40,"label":"noise-normalized testing","matches":{"oldPosition":null,"kw1Position":null}},{"from":34,"to":39,"label":"GPU thermals","matches":{"oldPosition":null,"kw1Position":null}},{"from":39,"to":40,"label":"CPU thermals","matches":{"oldPosition":null,"kw1Position":null}}],
+      "takeawayExceptions": [{"item":"tk2/4","result":"Q","reason":"The thermal result omits the Celsius unit."}],
+      "keywordExceptions": {"old":{"4":"P","5":"U","7":"U","9":"U","10":"D","14":"D"},"kw1":{}},
+      "eligible": {"old":{"takeaways":[1],"keywords":[1,2,3,4,5,6,7,8,9,10,11,12,13,14,15]},"tk1/ck1":{"takeaways":[],"keywords":[1,2,3,4,5,6,7,8,9]},"tk2/ck2":{"takeaways":[2,4],"keywords":[1,2,3,5,6,7,8,9]},"tk2/ck3":{"takeaways":[2,4,5],"keywords":[1,2,3,5,6,7,9]}},
+      "receipt": {"old":{"analysisUsd":0.244138936,"allocatedCollectionUsd":0.0053,"firstTakeawaySeconds":234797.873,"firstKeywordSeconds":194630.64},"tk1/ck1":{"allocatedTranscriptUsd":0.004,"takeawayLegUsd":0.025144,"keywordLegUsd":0.02411,"firstTakeawaySeconds":null,"firstKeywordSeconds":323.037},"tk2/ck2":{"allocatedTranscriptUsd":0.004,"takeawayLegUsd":0.04373,"keywordLegUsd":0.004167,"firstTakeawaySeconds":1086.324,"firstKeywordSeconds":1107.546},"tk2/ck3":{"allocatedTranscriptUsd":0.004,"takeawayLegUsd":0.047152,"keywordLegUsd":0.003602,"firstTakeawaySeconds":1688.345,"firstKeywordSeconds":1725.062}}
+    },
+    {
+      "videoId": "NlZjeaI-GaY",
+      "channel": "ShortCircuit",
+      "v2TranscriptSha256": "aea6212d93371736b1f0028ce6a5a09d481bc86e4a8b1d71d5cf7fc0e59c8ede",
+      "legacyTranscriptSha256": "ff3d5252a857124aa23d90d751f0f89c05732c9aa330109754f46818c0e9cee8",
+      "segments": 38,
+      "takeawayLabels": [{"from":34,"to":34,"label":"The presenters distinguish the chair's larger claimed game list from roughly 25 first-party integrations.","matches":[]},{"from":35,"to":37,"label":"The reviewer found the chair's haptics distracting and would not pay the premium over a regular gaming chair.","matches":["tk1/1"]}],
+      "keywordLabels": [{"from":1,"to":5,"label":"Razer Soma Pro","matches":{"oldPosition":5,"kw1Position":1}},{"from":5,"to":30,"label":"haptic feedback","matches":{"oldPosition":null,"kw1Position":2}},{"from":22,"to":24,"label":"built-in speakers","matches":{"oldPosition":null,"kw1Position":null}},{"from":22,"to":22,"label":"Razer Synapse","matches":{"oldPosition":11,"kw1Position":6}},{"from":34,"to":34,"label":"SimHub","matches":{"oldPosition":15,"kw1Position":null}}],
+      "takeawayExceptions": [{"item":"old/1","result":"Q","reason":"The rewrite loses the distinction that these are first-party integrations."},{"item":"tk1/2","result":"Q","reason":"The reviewer describes inconsistent vibration and mentions wind. Random operation was not established."}],
+      "keywordExceptions": {"old":{"2":"P","4":"U","6":"P","7":"P","8":"P","10":"C","12":"U","13":"D"},"kw1":{"8":"P","13":"P","14":"P"}},
+      "eligible": {"old":{"takeaways":[1],"keywords":[1,2,3,4,5,6,7,8,9,10,11,12,13,14,15]},"tk1/ck1":{"takeaways":[1,2,3],"keywords":[1,2,3,4,5,6,7,9,10,11,14]},"tk2/ck2":{"takeaways":[2,3],"keywords":[2,3,4,5,6,7,8,9,11,13,14]},"tk2/ck3":{"takeaways":[3],"keywords":[2,3,4,5,6,7,8,9,10,11,12,14]}},
+      "receipt": {"old":{"analysisUsd":0.12893604,"allocatedCollectionUsd":0.0053,"firstTakeawaySeconds":234795.216,"firstKeywordSeconds":194644.751},"tk1/ck1":{"allocatedTranscriptUsd":0.004,"takeawayLegUsd":0.028811,"keywordLegUsd":0.020312,"firstTakeawaySeconds":323.128,"firstKeywordSeconds":329.685},"tk2/ck2":{"allocatedTranscriptUsd":0.004,"takeawayLegUsd":0.035455,"keywordLegUsd":0.003168,"firstTakeawaySeconds":1086.757,"firstKeywordSeconds":1103.222},"tk2/ck3":{"allocatedTranscriptUsd":0.004,"takeawayLegUsd":0.03824,"keywordLegUsd":0.002478,"firstTakeawaySeconds":1690.216,"firstKeywordSeconds":1713.986}}
+    },
+    {
+      "videoId": "rowcC_eAUyk",
+      "channel": "ShortCircuit",
+      "v2TranscriptSha256": "95531a5df0fcb22490afa79436a5aa062d836718cfeae0a1973807b659d7d23f",
+      "legacyTranscriptSha256": "dc172d4fd72aabb4481314e6cb68e761d0a8bfc5fcfb7231676c592e438b6bd6",
+      "segments": 20,
+      "takeawayLabels": [{"from":5,"to":7,"label":"The 32-inch-class OLED offers 4K at 240 Hz or 1080p at 480 Hz.","matches":["tk1/1","tk2/1"]},{"from":14,"to":16,"label":"Labs measured nearly 1,300 nits in HDR, but HDR color accuracy was weaker than the reviewer wanted for creative work.","matches":[]}],
+      "keywordLabels": [{"from":3,"to":3,"label":"TCL 32X3A","matches":{"oldPosition":null,"kw1Position":1}},{"from":3,"to":3,"label":"OLED","matches":{"oldPosition":13,"kw1Position":2}},{"from":4,"to":10,"label":"Bang & Olufsen","matches":{"oldPosition":null,"kw1Position":5}},{"from":6,"to":6,"label":"USB-C","matches":{"oldPosition":8,"kw1Position":null}},{"from":14,"to":16,"label":"HDR","matches":{"oldPosition":3,"kw1Position":3}}],
+      "takeawayExceptions": [{"item":"tk2/2","result":"U","reason":"The Best Buy amount is garbled in context and should remain unknown."}],
+      "keywordExceptions": {"old":{"6":"D","10":"P"},"kw1":{"7":"P"}},
+      "eligible": {"old":{"takeaways":[1,2],"keywords":[1,2,3,4,5,6,7,8,9,10,11,12,13,14,15]},"tk1/ck1":{"takeaways":[1,5],"keywords":[1,2,3,9,10,11,13,14]},"tk2/ck2":{"takeaways":[2],"keywords":[1,2,3,7,9,10,11,12,13,14]},"tk2/ck3":{"takeaways":[1,2],"keywords":[1,2,3,4,7,9,10,11,12,13,14]}},
+      "receipt": {"old":{"analysisUsd":0.10386066,"allocatedCollectionUsd":0.0053,"firstTakeawaySeconds":234765.775,"firstKeywordSeconds":194649.938},"tk1/ck1":{"allocatedTranscriptUsd":0.004,"takeawayLegUsd":0.021417,"keywordLegUsd":0.021343,"firstTakeawaySeconds":321.667,"firstKeywordSeconds":334.34},"tk2/ck2":{"allocatedTranscriptUsd":0.004,"takeawayLegUsd":0.013046,"keywordLegUsd":0.003205,"firstTakeawaySeconds":1070.597,"firstKeywordSeconds":1096.407},"tk2/ck3":{"allocatedTranscriptUsd":0.004,"takeawayLegUsd":0.017449,"keywordLegUsd":0.002688,"firstTakeawaySeconds":1689.886,"firstKeywordSeconds":1712.246}}
+    },
+    {
+      "videoId": "WH54tnYSKes",
+      "channel": "ShortCircuit",
+      "v2TranscriptSha256": "8f59b68e96d1f128b5fd6489cd55cf5590204aa2a6091eb37141b9cbc984fe73",
+      "legacyTranscriptSha256": "8d074c4185cc4ec68f83f475ccc55c21288ca5a4fa63490e6b47885e6d6cf238",
+      "segments": 24,
+      "takeawayLabels": [{"from":15,"to":17,"label":"In Counter-Strike the reviewer heard a slight change with StepSense but questioned whether that justified the $179 price.","matches":[]},{"from":21,"to":22,"label":"Microphone noise cancellation filtered out clapping in the reviewer's test.","matches":[]}],
+      "keywordLabels": [{"from":1,"to":1,"label":"Fosi C3","matches":{"oldPosition":6,"kw1Position":1}},{"from":1,"to":3,"label":"DAC","matches":{"oldPosition":null,"kw1Position":7}},{"from":7,"to":17,"label":"StepSense","matches":{"oldPosition":3,"kw1Position":2}},{"from":15,"to":15,"label":"Counter-Strike","matches":{"oldPosition":11,"kw1Position":4}},{"from":20,"to":22,"label":"microphone noise cancellation","matches":{"oldPosition":null,"kw1Position":6}}],
+      "takeawayExceptions": [{"item":"old/1","result":"U","reason":"The alternative brand or product name is incomplete in the published bullet."},{"item":"tk2/3","result":"Q","reason":"An impression from one reviewer and one test is presented as an objective effect."},{"item":"tk1/4","result":"U","reason":"The manual quote says this mode during a voice-change discussion. Assigning the latency to noise cancellation is ambiguous."}],
+      "keywordExceptions": {"old":{"1":"D","2":"D","7":"P","8":"U","10":"P","13":"P","14":"P","15":"U"},"kw1":{"1":"U","8":"P","11":"P"}},
+      "eligible": {"old":{"takeaways":[1,2],"keywords":[1,2,3,4,5,6,7,8,9,10,11,12,13,14,15]},"tk1/ck1":{"takeaways":[4],"keywords":[1,3,5,6,10]},"tk2/ck2":{"takeaways":[3],"keywords":[1,2,3,4,7,8,10,11,15]},"tk2/ck3":{"takeaways":[3],"keywords":[1,2,3,7,8,9,10,11]}},
+      "receipt": {"old":{"analysisUsd":0.10086814,"allocatedCollectionUsd":0.004,"firstTakeawaySeconds":70.68,"firstKeywordSeconds":94.906},"tk1/ck1":{"allocatedTranscriptUsd":0.004,"takeawayLegUsd":0.020063,"keywordLegUsd":0.020997,"firstTakeawaySeconds":316.157,"firstKeywordSeconds":333.149},"tk2/ck2":{"allocatedTranscriptUsd":0.004,"takeawayLegUsd":0.014864,"keywordLegUsd":0.004121,"firstTakeawaySeconds":1069.238,"firstKeywordSeconds":1114.038},"tk2/ck3":{"allocatedTranscriptUsd":0.004,"takeawayLegUsd":0.017055,"keywordLegUsd":0.003014,"firstTakeawaySeconds":1691.671,"firstKeywordSeconds":1715.877}}
+    }
+  ]
+}
