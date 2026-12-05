@@ -14,9 +14,11 @@
 
 ## Next
 
-- [ ] Compare old and new output on the same pilot videos: accuracy, coverage, cost, and time from upload to publication. The founder decides the switch with one reply.
-- [ ] Checker `ck4`: treat "about", "around", "approximately" and "roughly" as the same qualifier, and "%" the same as "percent".
-- [ ] Labelled test set from saved pilot videos and existing human labels. It needs about an hour of founder labelling.
+- [ ] Checker `ck4`:
+  - treat "about", "around", "approximately" and "roughly" as the same qualifier, and "%" the same as "percent";
+  - flag predictions stated as facts;
+  - flag prices whose decimal looks mis-transcribed.
+- [ ] Grow the labelled test set ([PHASE-2-TEST-SET.json](docs/pipeline/PHASE-2-TEST-SET.json), 10 videos labelled by an agent) with about an hour of founder labelling.
 
 ## Then
 
@@ -30,6 +32,7 @@
   - `tk2` and `ck3` are active;
   - on the 10 pilot videos, 65% of takeaways and 81% of keywords pass;
   - cost is about $0.035 per video.
+- **5 December, same-video comparison.** The new pipeline beat the old one on accuracy, coverage, cost and time, so under decision 1 the website switches once its reader code is ready ([comparison](docs/pipeline/COMPARISON.md)).
 - **5 December, speed rules.**
   - Claude builds therecap; the ProjectManager's Codex lanes are retired.
   - CI checks the rules.
