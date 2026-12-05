@@ -51,6 +51,7 @@ All tables live in `public` with a `pipeline_` prefix, row-level security on, no
 - `pipeline_takeaways` — up to 10 per video and version: text, cited segment range, quote inserted by code, start time.
 - `pipeline_keywords` — per video and version: name, kind, relevance, cited segments.
 - `pipeline_verdicts` — checker result per item and checker version: `pass`, `borderline` or `fail`, confidence, reasons, optional owner decision.
+- `pipeline_owner_review_queue` — private admin queue for undecided borderline verdicts on active versions. The queue reads the exact cited transcript segments and records the owner's decision on the verdict.
 - `pipeline_published_takeaways`, `pipeline_published_keywords` — views of the active versions that passed, or that the owner approved.
 
 ## Accuracy rules

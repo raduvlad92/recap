@@ -2,6 +2,7 @@ import { expect, test, type Page } from '@playwright/test';
 import { createDefaultWorkspace } from '../../src/lib/fixtures';
 import type { ContentReviewDetail, ContentReviewSummary, VideoReviewTarget } from '../../src/lib/content-review-types';
 import type { Creator, Source } from '../../src/lib/types';
+import type { PipelineReview } from '../../src/lib/pipeline-review-types';
 
 async function expectNoOverflow(page: Page, selector: string) {
   await expect(page.locator(selector).first()).toBeVisible();
@@ -11,9 +12,74 @@ async function expectNoOverflow(page: Page, selector: string) {
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(page.viewportSize()?.width);
 }
 
-test.beforeEach(async ({ page }) => {
+test.beforeEach(async ({ page, baseURL }) => {
   await page.route('**/*', route =>
-    new URL(route.request().url()).origin === 'http://127.0.0.1:4176' ? route.continue() : route.abort());
+    new URL(route.request().url()).origin === baseURL ? route.continue() : route.abort());
+});
+
+test('decides only displayed v2 items with cited evidence at the owner queue', async ({ page }) => {
+  const takeaway: PipelineReview = {
+    item_type: 'takeaway', item_id: '1', checker_version: 'ck3', revision: '255',
+    item: 'The AeroBox has a removable filter.', video_title: 'Fixture hardware teardown',
+    video_url: 'https://www.youtube.com/watch?v=abcdefghijk', confidence: 0.455,
+    segment_ids: [4], cited_segments: [{ i: 4, start: 92, text: 'You can lift the filter straight out of the AeroBox.' }],
+  };
+  const keyword: PipelineReview = { ...takeaway, item_type: 'keyword', item: 'AeroBox', confidence: null };
+  let items = [takeaway, keyword];
+  const decisions: unknown[] = [];
+  let rejectOnce = true;
+  await page.route('**/api/admin?*', async route => {
+    const request = route.request();
+    const section = new URL(request.url()).searchParams.get('section');
+    if (request.method() === 'GET') {
+      expect(request.headers().authorization).toBe('Bearer fixture-only');
+      if (section === 'pipeline-reviews') {
+        expect(new URL(request.url()).searchParams.has('status')).toBe(false);
+        return route.fulfill({ json: { pipelineReviews: items, total: items.length, page: 0, pageSize: 20 } });
+      }
+      return route.fulfill({ json: {} });
+    }
+    const { action, ...decision } = request.postDataJSON();
+    expect(action).toBe('pipeline_review');
+    decisions.push(decision);
+    if (decision.decision === 'reject' && rejectOnce) {
+      rejectOnce = false;
+      return route.fulfill({ status: 409, json: { error: { message: 'This item changed. Refresh the queue.' } } });
+    }
+    items = items.filter(item => item.item_type !== decision.item_type || item.item_id !== decision.item_id);
+    return route.fulfill({ json: { pipelineDecision: decision } });
+  });
+  await page.goto('/admin/');
+  await page.getByRole('button', { name: 'Pipeline v2 review' }).click();
+  await expect(page.getByRole('heading', { name: 'Pipeline v2 review' })).toBeVisible();
+  const queue = page.getByRole('region', { name: 'Borderline items' });
+  const takeawayRow = queue.getByRole('listitem').filter({ hasText: takeaway.item });
+  const keywordRow = queue.getByRole('listitem').filter({ has: page.getByRole('heading', { name: 'AeroBox', exact: true }) });
+  await expect(queue.getByRole('listitem')).toHaveCount(2);
+  await expect(takeawayRow.getByText('Checker confidence 45.5%')).toBeVisible();
+  await expect(takeawayRow.getByText('Segment 4 at 1:32')).toBeVisible();
+  await expect(takeawayRow.getByText(takeaway.cited_segments[0]!.text, { exact: true })).toBeVisible();
+  await expect(takeawayRow.getByRole('link', { name: takeaway.video_title })).toHaveAttribute('href', takeaway.video_url + '&t=92s');
+  await expect(keywordRow.getByText('Confidence unavailable')).toBeVisible();
+  await expectNoOverflow(page, '.ra-pipeline-review, .ra-pipeline-review blockquote, .ra-review-actions .ra-button');
+  expect(decisions).toEqual([]);
+
+  await keywordRow.getByRole('button', { name: 'Reject' }).click();
+  await expect(keywordRow.getByRole('alert')).toHaveText('This item changed. Refresh the queue.');
+  await expect(queue.getByRole('listitem')).toHaveCount(2);
+  await page.getByRole('button', { name: 'Refresh' }).click();
+  await keywordRow.getByRole('button', { name: 'Reject' }).click();
+  await expect(page.getByRole('status')).toHaveText('Item rejected.');
+  await expect(keywordRow).toHaveCount(0);
+  await expect(page.getByRole('heading', { name: 'Pipeline v2 review' })).toBeFocused();
+  await takeawayRow.getByRole('button', { name: 'Approve' }).click();
+  await expect(page.getByText('No borderline items to review.')).toBeVisible();
+  await expect(page.getByRole('status')).toHaveText('Item approved.');
+  expect(decisions).toEqual([
+    { item_type: 'keyword', item_id: '1', checker_version: 'ck3', revision: '255', decision: 'reject' },
+    { item_type: 'keyword', item_id: '1', checker_version: 'ck3', revision: '255', decision: 'reject' },
+    { item_type: 'takeaway', item_id: '1', checker_version: 'ck3', revision: '255', decision: 'approve' },
+  ]);
 });
 
 test('previews a pasted channel and drills down from studio to person to channel', async ({ page }) => {

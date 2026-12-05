@@ -26,7 +26,7 @@ Rebuild collection and analysis as independent services next to the current pipe
 ## Phase 3 · Switch and clean up — about a week
 
 - [ ] Reader cards and the daily recap read `pipeline_published_takeaways` and `pipeline_published_keywords`; a Daily recap service replaces the old briefing worker.
-- [ ] Owner review screen for borderline items in the new tables.
+- [ ] Release the Pipeline v2 owner review screen after applying `0002_pipeline_owner_review` and verifying the private admin route. It shows undecided borderline items for the active versions.
 - [ ] Turn off the old collection and analysis workers; remove the old analysis versions, the release pause machinery and per-reader analysis; reclaim database space (373 MB of the plan's 500 MB today).
 - [ ] Channels become data: switch on catalogue channels by adding rows to `pipeline_channels`, budget permitting.
 

@@ -8,13 +8,15 @@ import type { AdminAudit, AdminOverview, AdminUser, CatalogueCreator, Collection
 import type { KeywordReviewRecord } from '../lib/keyword-review-types';
 import { KeywordReviews, type KeywordReviewRequest } from './KeywordReviews';
 import { AnalysisReviews, type ApplyVideoReviews, type DecideContentReview, type LoadContentReview } from './AnalysisReviews';
+import { PipelineReviews } from './PipelineReviews';
+import type { PipelineReview, PipelineReviewDecision, PipelineReviewIdentity } from '../lib/pipeline-review-types';
 import type { ContentReviewDetail, ContentReviewSummary, VideoReviewResult } from '../lib/content-review-types';
 import { CollectionCosts, CostFilterForm } from './CollectionCosts';
 import { AnalysisSettings, type SaveAnalysisModelRequest, type CheckAnalysisConnectionRequest } from './AnalysisSettings';
 import type { AnalysisConnectionStatus, AnalysisModelSelection, AnalysisSettings as AnalysisSettingsData } from '../lib/analysis-settings-types';
 import './admin.css';
 
-type Section = 'overview' | 'users' | 'user' | 'creators' | 'plans' | 'jobs' | 'costs' | 'audit' | 'keywords' | 'reviews' | 'analysis';
+type Section = 'overview' | 'users' | 'user' | 'creators' | 'plans' | 'jobs' | 'costs' | 'audit' | 'keywords' | 'reviews' | 'analysis' | 'pipeline-reviews';
 interface Route { section: Section; page: number; q: string; id: string; status: string; provider: string; user: string; from: string; to: string; source: string; showOlderReviews?: boolean }
 interface Payload {
   overview?: AdminOverview; development?: boolean; users?: AdminUser[]; creators?: CatalogueCreator[];
@@ -24,6 +26,8 @@ interface Payload {
   monthlyProviderBudget?: MonthlyProviderBudget | null;
   analysis?: AnalysisSettingsData; selection?: AnalysisModelSelection;
   connection?: AnalysisConnectionStatus;
+  pipelineReviews?: PipelineReview[];
+  pipelineDecision?: PipelineReviewIdentity & { decision: PipelineReviewDecision };
   record?: CatalogueCreator | ProviderPlan | KeywordReviewRecord | ContentReviewSummary;
 }
 interface ApiProblem { status: number; message: string }
@@ -32,6 +36,7 @@ const sections = [
   { id: 'overview', label: 'Overview', icon: LayoutDashboard }, { id: 'users', label: 'Readers', icon: Users },
   { id: 'creators', label: 'Creators', icon: Library }, { id: 'plans', label: 'Collection plans', icon: Layers },
   { id: 'reviews', label: 'Review queue', icon: Tags },
+  { id: 'pipeline-reviews', label: 'Pipeline v2 review', icon: ClipboardList },
   { id: 'analysis', label: 'Analysis model', icon: Sparkles },
   { id: 'costs', label: 'Collection costs', icon: Coins },
   { id: 'jobs', label: 'Collection jobs', icon: Activity }, { id: 'audit', label: 'Access log', icon: ClipboardList },
@@ -39,7 +44,7 @@ const sections = [
 const emptyRoute: Route = { section: 'overview', page: 0, q: '', id: '', status: '', provider: '', user: '', from: '', to: '', source: '' };
 function readRoute(): Route {
   const p = new URLSearchParams(window.location.search), section = p.get('section') || 'overview';
-  return { section: ['overview', 'users', 'user', 'creators', 'plans', 'jobs', 'costs', 'audit', 'keywords', 'reviews', 'analysis'].includes(section) ? section as Section : 'overview', page: Math.min(10000, Math.max(0, Number.parseInt(p.get('page') || '0') || 0)), q: (p.get('q') || '').slice(0, 120), id: p.get('id') || '', status: section === 'keywords' || section === 'reviews' ? keywordStatus(p.get('status') || '') : p.get('status') || '', provider: p.get('provider') || '', user: p.get('user') || '', from: p.get('from') || '', to: p.get('to') || '', source: p.get('source') || '', showOlderReviews: section === 'reviews' && p.get('older') === '1' };
+  return { section: ['overview', 'users', 'user', 'creators', 'plans', 'jobs', 'costs', 'audit', 'keywords', 'reviews', 'analysis', 'pipeline-reviews'].includes(section) ? section as Section : 'overview', page: Math.min(10000, Math.max(0, Number.parseInt(p.get('page') || '0') || 0)), q: (p.get('q') || '').slice(0, 120), id: p.get('id') || '', status: section === 'keywords' || section === 'reviews' ? keywordStatus(p.get('status') || '') : p.get('status') || '', provider: p.get('provider') || '', user: p.get('user') || '', from: p.get('from') || '', to: p.get('to') || '', source: p.get('source') || '', showOlderReviews: section === 'reviews' && p.get('older') === '1' };
 }
 const keywordStatus = (status: string): KeywordReviewRecord['status'] => status === 'approved' || status === 'rejected' ? status : 'pending';
 function routeParams(route: Route) {
@@ -115,7 +120,7 @@ function Brand() { return <a className="ra-brand" href="/" aria-label="recap hom
 function AdminGate({ title, children }: { title: string; children: ReactNode }) { return <div className="recap-admin"><header className="ra-topbar"><Brand /><span className="ra-topbar-label">Administration</span></header><main className="ra-gate"><LockKeyhole size={30} strokeWidth={1.5} aria-hidden="true" /><h1>{title}</h1><div className="ra-prose">{children}</div></main></div>; }
 
 function PrivateAdmin({ userId }: { userId: string }) {
-  const request = usePrivateRequest(userId), [route, setRoute] = useState<Route>(readRoute), [refresh, setRefresh] = useState(0), [keywordBusy, setKeywordBusy] = useState(false), [analysisBusy, setAnalysisBusy] = useState(false), [reviewFeedback, setReviewFeedback] = useState('');
+  const request = usePrivateRequest(userId), [route, setRoute] = useState<Route>(readRoute), [refresh, setRefresh] = useState(0), [keywordBusy, setKeywordBusy] = useState(false), [analysisBusy, setAnalysisBusy] = useState(false), [pipelineReviewBusy, setPipelineReviewBusy] = useState(false), [reviewFeedback, setReviewFeedback] = useState('');
   const [resource, setResource] = useState<{ data: Payload | null; loading: boolean; error: ApiProblem | null; query: string }>({ data: null, loading: true, error: null, query: '' });
   const query = routeParams(route).toString(), titleRef = useRef<HTMLHeadingElement>(null), focusAfterKeywordReload = useRef(false);
   const go = (next: Route) => { setReviewFeedback(''); setRoute(next); window.history.pushState(null, '', '/admin/?' + routeParams(next)); };
@@ -133,7 +138,7 @@ function PrivateAdmin({ userId }: { userId: string }) {
   }, [query, refresh, request]);
   useEffect(() => { titleRef.current?.focus({ preventScroll: true }); }, [route.section, route.id]);
   useEffect(() => {
-    if (focusAfterKeywordReload.current && (route.section === 'keywords' || route.section === 'reviews') && !resource.loading && resource.query === query) {
+    if (focusAfterKeywordReload.current && (route.section === 'keywords' || route.section === 'reviews' || route.section === 'pipeline-reviews') && !resource.loading && resource.query === query) {
       focusAfterKeywordReload.current = false;
       titleRef.current?.focus({ preventScroll: true });
     }
@@ -141,6 +146,22 @@ function PrivateAdmin({ userId }: { userId: string }) {
   const retry = () => setRefresh(value => value + 1), pageTitle = route.section === 'user' ? 'Reader details' : route.section === 'keywords' ? 'Keyword review' : sections.find(section => section.id === route.section)?.label || 'Overview';
   const reloadKeywords = () => { focusAfterKeywordReload.current = true; retry(); };
   const reloadReviews = () => { focusAfterKeywordReload.current = true; if (route.page > 0 && keywordStatus(route.status) !== 'pending') go({ ...route, page: 0 }); else retry(); };
+  const decidePipelineReview = async ({ item_type, item_id, checker_version, revision }: PipelineReview, decision: PipelineReviewDecision) => {
+    setPipelineReviewBusy(true);
+    setReviewFeedback('');
+    try {
+      const { pipelineDecision } = await request(new URLSearchParams(), { action: 'pipeline_review', item_type, item_id, checker_version, revision, decision });
+      if (pipelineDecision?.item_type !== item_type || pipelineDecision.item_id !== item_id ||
+          pipelineDecision.checker_version !== checker_version || pipelineDecision.revision !== revision || pipelineDecision.decision !== decision) {
+        throw { status: 502, message: 'The decision could not be confirmed. Refresh the queue before trying again.' } satisfies ApiProblem;
+      }
+      if (routeParams(readRoute()).toString() !== query) return;
+      focusAfterKeywordReload.current = true;
+      if (route.page > 0) go({ ...route, page: 0 });
+      else retry();
+      setReviewFeedback(decision === 'approve' ? 'Item approved.' : 'Item rejected.');
+    } finally { setPipelineReviewBusy(false); }
+  };
   const replaceCreator = (record: CatalogueCreator) => setResource(previous => ({ ...previous, data: previous.data ? { ...previous.data, creators: previous.data.creators?.map(item => item.id === record.id ? { ...item, ...record, catalogue_channels: item.catalogue_channels } : item) } : null }));
   const replacePlan = (record: ProviderPlan) => setResource(previous => ({ ...previous, data: previous.data ? { ...previous.data, plans: previous.data.plans?.map(item => item.platform === record.platform ? record : item) } : null }));
   const reviewKeyword: KeywordReviewRequest = async body => {
@@ -180,7 +201,7 @@ function PrivateAdmin({ userId }: { userId: string }) {
     <a className="ra-skip" href="#ra-main">Skip to admin content</a>
     <header className="ra-topbar"><Brand /><span className="ra-topbar-label">Administration</span><div className="ra-header-links"><a href="/">Workspace<ArrowUpRight size={14} aria-hidden="true" /></a><a href="/creators/">Creator directory<ArrowUpRight size={14} aria-hidden="true" /></a><AuthButton /></div></header>
     <div className="ra-layout"><aside className="ra-sidebar"><nav aria-label="Administration">{sections.map(({ id, label, icon: Icon }) => <button key={id} className={route.section === id || (id === 'users' && route.section === 'user') ? 'active' : ''} aria-current={route.section === id || (id === 'users' && route.section === 'user') ? 'page' : undefined} onClick={() => go({ ...emptyRoute, section: id })}><Icon size={18} strokeWidth={1.6} aria-hidden="true" />{label}</button>)}</nav><div className="ra-sidebar-note"><ShieldCheck size={19} aria-hidden="true" /><strong>Private workspace</strong><p>Access is checked on the server. Collection plans stay separate from live runs.</p></div></aside>
-    <main id="ra-main" className="ra-main"><div className="ra-page-top"><div><h1 ref={titleRef} tabIndex={-1}>{pageTitle}</h1><p>{({ overview: 'A clear view of the people, sources and operations behind recap.', users: 'Everyone who signed up, including readers without a saved workspace.', user: 'Actual saved follows and recorded activity for this reader.', creators: 'People, studios and their researched public channels.', plans: 'Compare and prepare providers. Editing a plan never starts collection.', keywords: 'Review suggested keywords against their original mention evidence.', reviews: 'Confirm, improve or reject held keywords and recaps.', analysis: 'Choose an approved model for future content analysis.', jobs: 'Recorded requests and provider runs, with observed costs kept separate.', costs: 'Supplier fees by source, reader and UTC day, with every check available to inspect.', audit: 'Administrative access and changes, recorded without copied reader content.' })[route.section]}</p></div><button className="ra-button" onClick={route.section === 'reviews' ? reloadReviews : route.section === 'keywords' ? reloadKeywords : retry} disabled={resource.loading || keywordBusy || analysisBusy}><RefreshCw size={15} aria-hidden="true" />Refresh</button></div>
+    <main id="ra-main" className="ra-main"><div className="ra-page-top"><div><h1 ref={titleRef} tabIndex={-1}>{pageTitle}</h1><p>{({ overview: 'A clear view of the people, sources and operations behind recap.', users: 'Everyone who signed up, including readers without a saved workspace.', user: 'Actual saved follows and recorded activity for this reader.', creators: 'People, studios and their researched public channels.', plans: 'Compare and prepare providers. Editing a plan never starts collection.', keywords: 'Review suggested keywords against their original mention evidence.', reviews: 'Confirm, improve or reject held keywords and recaps.', 'pipeline-reviews': 'Borderline takeaways and keywords that need your decision.', analysis: 'Choose an approved model for future content analysis.', jobs: 'Recorded requests and provider runs, with observed costs kept separate.', costs: 'Supplier fees by source, reader and UTC day, with every check available to inspect.', audit: 'Administrative access and changes, recorded without copied reader content.' })[route.section]}</p></div><button className="ra-button" onClick={route.section === 'reviews' ? reloadReviews : route.section === 'keywords' ? reloadKeywords : retry} disabled={resource.loading || keywordBusy || analysisBusy || pipelineReviewBusy}><RefreshCw size={15} aria-hidden="true" />Refresh</button></div>
     {resource.loading || resource.query !== query ? <div className="ra-loading" role="status"><RefreshCw size={18} aria-hidden="true" />Loading {pageTitle.toLowerCase()}…</div> : resource.error ? <>{route.section === 'costs' && resource.error.status !== 401 && resource.error.status !== 403 && <CostFilterForm key={query} filters={route} onChange={filters => go({ ...route, ...filters })} />}<PanelMessage error title={resource.error.status === 403 ? 'Administrator access required' : resource.error.status === 503 ? 'Administration needs configuration' : resource.error.status === 401 ? 'Sign-in needs refreshing' : 'This view could not be loaded'} action={<button className="ra-button" onClick={retry}>Retry</button>}><p>{resource.error.message}</p>{resource.error.status === 403 && <p>Use the account granted administrator access. You can switch accounts from the account menu.</p>}{resource.error.status === 503 && <p>No private reader data is shown. Server configuration or access logging needs attention.</p>}</PanelMessage></> : resource.data ? <>
       {route.section === 'overview' && resource.data.overview && <Overview data={resource.data.overview} development={resource.data.development === true} go={go} />}
       {route.section === 'users' && <Readers users={resource.data.users || []} total={resource.data.total || 0} pageSize={resource.data.pageSize} route={route} go={go} />}
@@ -195,6 +216,13 @@ function PrivateAdmin({ userId }: { userId: string }) {
         onPageChange={page => { setReviewFeedback(''); focusAfterKeywordReload.current = true; go({ ...route, page }); }} loadDetail={loadReview} decide={decideReview}
         applyVideoReviews={applyVideoReviews} reload={reloadReviews} onPendingChange={setKeywordBusy} /></>}
       {route.section === 'keywords' && <KeywordReviews data={resource.data} status={keywordStatus(route.status)} page={route.page} onStatusChange={status => { focusAfterKeywordReload.current = true; go({ ...emptyRoute, section: 'keywords', status }); }} onPageChange={page => { focusAfterKeywordReload.current = true; go({ ...route, page }); }} request={reviewKeyword} reload={reloadKeywords} onPendingChange={setKeywordBusy} />}
+      {route.section === 'pipeline-reviews' && <>
+        {reviewFeedback && <p className="ra-save-success" role="status">{reviewFeedback}</p>}
+        {resource.data.total === 0 ? <p className="ra-review-empty">No borderline items to review.</p> :
+          <PipelineReviews reviews={resource.data.pipelineReviews || []} onDecision={decidePipelineReview} />}
+        {(route.page > 0 || (resource.data.total ?? 0) > (resource.data.pageSize ?? 20)) &&
+          <Paginator route={route} total={resource.data.total ?? 0} pageSize={resource.data.pageSize} go={go} />}
+      </>}
       {route.section === 'jobs' && <Jobs jobs={resource.data.jobs || []} total={resource.data.total || 0} pageSize={resource.data.pageSize} route={route} go={go} />}
       {route.section === 'costs' && resource.data.costs && <CollectionCosts data={resource.data.costs} budget={resource.data.monthlyProviderBudget} filters={route} onChange={filters => go({ ...route, ...filters })} openReader={id => go({ ...emptyRoute, section: 'user', id })} />}
       {route.section === 'audit' && <Audit events={resource.data.events || []} total={resource.data.total || 0} pageSize={resource.data.pageSize} route={route} go={go} />}
