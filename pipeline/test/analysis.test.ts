@@ -197,6 +197,7 @@ describe('checker', () => {
     const store: CheckerStore = {
       ...base.store,
       segments: async () => SEGMENTS,
+      video: async () => ({ title: 'Steam Deck 2 news', channel: 'TechLinked' }),
       takeaways: async () => takeaways,
       keywords: async () => [] as KeywordItem[],
       saveVerdicts: async rows => { verdicts.push(...rows); },
@@ -245,5 +246,39 @@ describe('takeaways evidence-v2 (tk2)', () => {
     await runTakeaways(h.deps, ['aaaaaaaaaaa']);
     expect(h.model.calls[0]!.system).toContain('evidence: copy 6 to 15 consecutive words');
     expect(h.saved.get('aaaaaaaaaaa|tk2')).toMatchObject([{ segment_from: 1, segment_to: 2, quote: 'Welcome back to the show. Valve says the Steam Deck 2 costs 599 dollars.' }]);
+  });
+});
+
+describe('checker ck3 behaviour', () => {
+  function checker(settings: Record<string, unknown>, takeaways: TakeawayItem[]) {
+    const base = baseStore('checker', { settings: { version: 'ck3', ...settings } });
+    const verdicts: VerdictRow[] = [];
+    const store: CheckerStore = {
+      ...base.store,
+      segments: async () => SEGMENTS,
+      video: async () => ({ title: 'Valve Steam Deck 2 review', channel: 'TechLinked' }),
+      takeaways: async () => takeaways, keywords: async () => [],
+      saveVerdicts: async rows => { verdicts.push(...rows); }, pending: async () => [],
+    };
+    return { base, verdicts, store };
+  }
+
+  it('lets a name from the video title or nearby segments pass the rules, keeping numbers strict', async () => {
+    const { verdicts, store } = checker({}, [
+      { id: 21, text: 'TechLinked says the Valve handheld ships in March.', quote: SEGMENTS[2]!.text, segment_from: 3, segment_to: 3 },
+      { id: 22, text: 'Valve says it ships in March for $499.', quote: SEGMENTS[2]!.text, segment_from: 3, segment_to: 3 },
+    ]);
+    const model = fakeModel([{ results: [{ id: 1, verdict: 'supported', confidence: 0.8, reason: 'ok' }] }]);
+    await runChecks({ store, apiKey: 'k', now: () => NOW, callJson: model.fn }, [{ videoId: 'aaaaaaaaaaa', kind: 'takeaways', version: 'tk2' }]);
+    expect(verdicts.find(v => v.item_id === 21)?.verdict).toBe('pass');
+    expect(verdicts.find(v => v.item_id === 22)).toMatchObject({ verdict: 'fail', reasons: expect.arrayContaining(['number 499 is not in the cited text']) });
+  });
+
+  it('skips draft versions outside onlyDraftVersions without calling a model', async () => {
+    const { base, store } = checker({ onlyDraftVersions: ['tk2'] }, []);
+    const model = fakeModel([]);
+    await runChecks({ store, apiKey: 'k', now: () => NOW, callJson: model.fn }, [{ videoId: 'aaaaaaaaaaa', kind: 'takeaways', version: 'tk1' }]);
+    expect(model.calls).toHaveLength(0);
+    expect(base.runs.get('aaaaaaaaaaa|ck3:takeaways:tk1')).toMatchObject({ status: 'skipped' });
   });
 });

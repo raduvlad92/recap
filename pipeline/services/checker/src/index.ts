@@ -16,6 +16,11 @@ function deps(env: Env): CheckerDeps {
     store: {
       ...postgresAnalysisStore(db, 'checker'),
       segments: videoId => readySegments(db, videoId),
+      video: async videoId => {
+        const row = (await db.select<{ title: string; pipeline_channels: { title: string | null } | null }>('pipeline_videos',
+          `select=title,pipeline_channels(title)&${eq('video_id', videoId)}`))[0];
+        return { title: row?.title ?? '', channel: row?.pipeline_channels?.title ?? null };
+      },
       takeaways: (videoId, version) => db.select<TakeawayItem>('pipeline_takeaways', `select=id,text,quote,segment_from,segment_to&${scope(videoId, version)}&order=position`),
       keywords: (videoId, version) => db.select<KeywordItem>('pipeline_keywords', `select=id,name,kind,segments&${scope(videoId, version)}&order=relevance.desc`),
       saveVerdicts: async rows => { await db.insert('pipeline_verdicts', rows, { onConflict: 'item_type,item_id,checker_version', merge: true }); },

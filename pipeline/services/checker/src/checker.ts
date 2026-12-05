@@ -13,6 +13,8 @@ export interface VerdictRow {
 
 export interface CheckerStore extends AnalysisStore {
   segments(videoId: string): Promise<Segment[] | null>;
+  /** Video and channel titles, used as context for the name rule. */
+  video(videoId: string): Promise<{ title: string; channel: string | null }>;
   takeaways(videoId: string, version: string): Promise<TakeawayItem[]>;
   keywords(videoId: string, version: string): Promise<KeywordItem[]>;
   saveVerdicts(rows: VerdictRow[]): Promise<void>;
@@ -116,10 +118,13 @@ export async function checkDrafts(job: CheckJob, context: JobContext, deps: Chec
   const keywords = job.kind === 'keywords' ? await deps.store.keywords(job.videoId, job.draftVersion) : [];
   const rows: VerdictRow[] = [];
   const base = { item_type: itemType, video_id: job.videoId, checker_version: job.checkerVersion };
+  const info = job.kind === 'takeaways' ? await deps.store.video(job.videoId) : { title: '', channel: null };
+  const nearby = (item: TakeawayItem) => [item.segment_from - 2, item.segment_from - 1, item.segment_to + 1, item.segment_to + 2]
+    .map(n => segmentText(segments, n)).concat(info.title, info.channel ?? '').join(' ');
   // Rules first: failures need no AI call.
   const toJudge: Array<TakeawayItem | KeywordItem> = [];
   for (const item of [...takeaways, ...keywords]) {
-    const problems = 'quote' in item ? takeawayRuleProblems(item.text, item.quote)
+    const problems = 'quote' in item ? takeawayRuleProblems(item.text, item.quote, nearby(item))
       : keywordRuleProblems(item.name, item.segments.map(n => segmentText(segments, n)));
     if (problems.length) rows.push({ ...base, item_id: item.id, verdict: 'fail', confidence: 1, reasons: problems.slice(0, 5) });
     else toJudge.push(item);
@@ -149,11 +154,15 @@ export function checkJob(checkerVersion: string, videoId: string, kind: DraftKin
 export async function runChecks(deps: CheckerDeps, drafts: Array<{ videoId: string; kind: DraftKind; version: string }>) {
   const service = await deps.store.service();
   const checkerVersion = stringSetting(service, 'version', 'ck1', VERSION);
+  // Optional allow-list of draft versions worth checking; others are skipped at no cost.
+  const only = Array.isArray(service.settings.onlyDraftVersions) ? service.settings.onlyDraftVersions.filter((v): v is string => typeof v === 'string') : null;
   return runJobs<CheckJob>({
     name: 'checker', store: deps.store, apiKey: deps.apiKey, now: deps.now,
     ...(deps.callJson ? { callJson: deps.callJson } : {}),
     jobs: drafts.filter(d => VERSION.test(d.version)).map(d => checkJob(checkerVersion, d.videoId, d.kind, d.version)),
-    work: (job, context) => checkDrafts(job, context, deps),
+    work: async (job, context) => only && !only.includes(job.draftVersion)
+      ? { model: null, note: `skipped: ${job.draftVersion} is not in onlyDraftVersions`, status: 'skipped' as const }
+      : checkDrafts(job, context, deps),
   });
 }
 
@@ -161,6 +170,6 @@ export async function sweepChecks(deps: CheckerDeps) {
   const service = await deps.store.service();
   if (!service.enabled) return { skipped: 'disabled' as const };
   const checkerVersion = stringSetting(service, 'version', 'ck1', VERSION);
-  const pending = await deps.store.pending(checkerVersion, 10, deps.now());
+  const pending = await deps.store.pending(checkerVersion, numberSetting(service, 'sweepLimit', 25, 1, 100), deps.now());
   return runChecks(deps, pending.map(p => ({ videoId: p.video_id, kind: p.kind, version: p.version })));
 }

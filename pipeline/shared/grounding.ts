@@ -19,7 +19,8 @@ export function missingNames(claim: string, quote: string): string[] {
   for (const match of claim.matchAll(WORDS)) {
     const word = match[0];
     const lower = word.toLowerCase();
-    if (!/\p{Lu}/u.test(word) || word.length < 2 || GENERIC.has(lower) || quoteWords.has(lower) || squashed.includes(lower)) continue;
+    const generic = GENERIC.has(lower) || (lower.endsWith('s') && GENERIC.has(lower.slice(0, -1)));
+    if (!/\p{Lu}/u.test(word) || word.length < 2 || generic || quoteWords.has(lower) || squashed.includes(lower)) continue;
     const distinctive = /\p{Lu}.*\p{Lu}|\p{L}.*\p{N}|\p{N}.*\p{L}|^\p{Ll}+\p{Lu}/u.test(word);
     const before = claim.slice(0, match.index).trimEnd();
     const midSentence = before !== '' && !/[.!?:;"“(]$/u.test(before);
@@ -98,9 +99,12 @@ export function currencyProblems(claim: string, quote: string): string[] {
     .map(([name]) => `currency (${name}) is not in the cited text`);
 }
 
-export function takeawayRuleProblems(text: string, quote: string): string[] {
+/** Numbers and currency must be in the cited quote itself. Names may also come
+ * from `nameContext` (nearby segments, the video title, the channel name),
+ * because the speaker often says "it" where the takeaway names the subject. */
+export function takeawayRuleProblems(text: string, quote: string, nameContext = ''): string[] {
   return [
-    ...missingNames(text, quote).map(name => `name "${name}" is not in the cited text`),
+    ...missingNames(text, nameContext ? quote + ' ' + nameContext : quote).map(name => `name "${name}" is not in or near the cited text`),
     ...numberProblems(text, quote),
     ...currencyProblems(text, quote),
   ];

@@ -38,6 +38,8 @@ export interface JobOutcome {
   note?: string;
   /** Runs after the job is saved as done, e.g. to notify the next service. */
   after?: () => Promise<void>;
+  /** 'skipped' records a deliberate no-op; it is not picked up again. */
+  status?: 'done' | 'skipped';
 }
 
 export interface RunJobsOptions<J extends Job> {
@@ -92,7 +94,7 @@ export async function runJobs<J extends Job>(options: RunJobsOptions<J>): Promis
     try {
       const outcome = await options.work(job, context);
       await options.store.finish(job.videoId, job.version, {
-        status: 'done', finished_at: options.now().toISOString(), model: outcome.model, cost_usd: round(costUsd),
+        status: outcome.status ?? 'done', finished_at: options.now().toISOString(), model: outcome.model, cost_usd: round(costUsd),
         error: null, lease_until: null, next_attempt_at: null,
       });
       result.done++;
