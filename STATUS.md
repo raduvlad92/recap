@@ -10,7 +10,7 @@ On 5 December the founder approved rebuilding collection and analysis as indepen
 
 - Claude threads build therecap, under the speed rules in [AGENTS.md](AGENTS.md). The founder asked for this so OpenAI's agents can't make the project slow again.
 - The ProjectManager's Codex lanes TA, TB and TC are retired. Its four scheduled 72-hour Flow 9 checks are paused.
-- CI enforces the rules: `scripts/speed-rules.mjs` checks every pull request, and `pipeline/test/speed-contract.test.ts` keeps the services fast and independent.
+- CI enforces the rules: `.github/scripts/speed-rules.mjs` checks every pull request, and `pipeline/test/speed-contract.test.ts` keeps the services fast and independent.
 
 ## Website and current pipeline
 

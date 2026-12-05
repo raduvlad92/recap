@@ -5,7 +5,7 @@
 // large, and keeps the old pipeline's collection code frozen.
 // Do not weaken or remove it unless the founder asks in writing.
 //
-// Usage: node scripts/speed-rules.mjs
+// Usage: node .github/scripts/speed-rules.mjs
 //   BASE_SHA   base commit of a pull request (optional; without it only the
 //              file checks run)
 //   PR_LABELS  comma-separated pull request labels (optional)
@@ -20,7 +20,7 @@ const SIZE_LIMITS = [
   ['docs/v0/MORNING.md', 30, 4_000],
   ['docs/pipeline/DESIGN.md', 160, 16_000],
 ];
-const GUARDS = ['scripts/speed-rules.mjs', '.github/workflows/speed-rules.yml', 'pipeline/test/speed-contract.test.ts'];
+const GUARDS = ['.github/scripts/speed-rules.mjs', '.github/workflows/speed-rules.yml', 'pipeline/test/speed-contract.test.ts'];
 const NO_RETIRED_PROCESS = ['STATUS.md', 'PLAN.md', 'docs/v0/MORNING.md'];
 const RETIRED_PROCESS = /release train|quiet main|merge freeze|proof wave|observation window|72[- ]hour (clock|observation|window)/i;
 const DOCS_ONLY_MAX_ADDED_LINES = 250; // label `docs-ok` allows more

@@ -6,7 +6,7 @@ The founder is not a developer. Explain conclusions in plain language, research 
 
 ## Speed rules (founder, 5 December 2026)
 
-The founder found the project far too slow and asked that it never become slow again. These rules come before everything below. CI enforces the parts it can, through `scripts/speed-rules.mjs` and `pipeline/test/speed-contract.test.ts`.
+The founder found the project far too slow and asked that it never become slow again. These rules come before everything below. CI enforces the parts it can, through `.github/scripts/speed-rules.mjs` and `pipeline/test/speed-contract.test.ts`.
 
 - **Who builds.** Claude threads build therecap. The founder said: "rewrite the memory and plan for this project so that openai cannot make it slow again". Codex/OpenAI agents are not assigned to therecap, and the ProjectManager does not run lanes here. A Codex agent that the founder opens directly does only what the founder asks in that thread, and follows these rules.
 - **Ship small; merge when the checks pass.** One change per pull request. Nothing waits for:

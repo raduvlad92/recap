@@ -18,7 +18,7 @@ The founder said: "please rewrite the memory and plan for this project so that o
    - a 30-minute timebox;
    - no new process unless the founder names it.
 3. **CI enforces what it can:**
-   - `scripts/speed-rules.mjs` keeps STATUS, PLAN, AGENTS and the founder checklist short;
+   - `.github/scripts/speed-rules.mjs` keeps STATUS, PLAN, AGENTS and the founder checklist short;
    - it blocks large paperwork-only pull requests unless they are labelled `docs-ok`;
    - it keeps the old pipeline's collection code frozen unless a pull request is labelled `old-pipeline-ok`;
    - `pipeline/test/speed-contract.test.ts` fails if feeds are checked less often than every 30 minutes, if a service loses its queue, or if services start importing each other's code.
