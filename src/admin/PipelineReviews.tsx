@@ -50,6 +50,7 @@ export function PipelineReviews({ reviews, onDecision }: Props) {
             <span>{review.confidence === null ? 'Confidence unavailable' : `Checker confidence ${percentage.format(review.confidence)}`}</span>
           </div>
           <h2>{review.item}</h2>
+          {review.reasons?.length ? <p className="ra-pipeline-reason"><strong>Why it needs you:</strong> {review.reasons.join(' ')}</p> : null}
           {evidenceUrl ? <a href={evidenceUrl} target="_blank" rel="noopener noreferrer">{review.video_title}</a> : <p>{review.video_title}</p>}
           {review.cited_segments.map((segment, index) => <blockquote key={index}>
             <span>Segment {segment.i} at {formatTimestamp(segment.start)}</span>

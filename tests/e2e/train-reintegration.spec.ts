@@ -22,6 +22,7 @@ test('decides only displayed v2 items with cited evidence at the owner queue', a
     item_type: 'takeaway', item_id: '1', checker_version: 'ck3', revision: '255',
     item: 'The AeroBox has a removable filter.', video_title: 'Fixture hardware teardown',
     video_url: 'https://www.youtube.com/watch?v=abcdefghijk', confidence: 0.455,
+    reasons: ['The transcript names the filter but not the brand.'],
     segment_ids: [4], cited_segments: [{ i: 4, start: 92, text: 'You can lift the filter straight out of the AeroBox.' }],
   };
   const keyword: PipelineReview = { ...takeaway, item_type: 'keyword', item: 'AeroBox', confidence: null };
@@ -57,6 +58,7 @@ test('decides only displayed v2 items with cited evidence at the owner queue', a
   const keywordRow = queue.getByRole('listitem').filter({ has: page.getByRole('heading', { name: 'AeroBox', exact: true }) });
   await expect(queue.getByRole('listitem')).toHaveCount(2);
   await expect(takeawayRow.getByText('Checker confidence 45.5%')).toBeVisible();
+  await expect(takeawayRow.getByText('The transcript names the filter but not the brand.')).toBeVisible();
   await expect(takeawayRow.getByText('Segment 4 at 1:32')).toBeVisible();
   await expect(takeawayRow.getByText(takeaway.cited_segments[0]!.text, { exact: true })).toBeVisible();
   await expect(takeawayRow.getByRole('link', { name: takeaway.video_title })).toHaveAttribute('href', takeaway.video_url + '&t=92s');

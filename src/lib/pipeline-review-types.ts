@@ -12,6 +12,8 @@ export interface PipelineReview extends PipelineReviewIdentity {
   confidence: number | null;
   segment_ids: number[];
   cited_segments: { i: number; start: number; text: string }[];
+  /** Why the checker could not confirm the item. */
+  reasons?: string[];
 }
 
 export type PipelineReviewDecision = 'approve' | 'reject';

@@ -7,7 +7,7 @@ const pageSize = 20;
 
 export async function listPipelineReviews(db: Database, page: number) {
   const { data, count, error } = await db.from('pipeline_owner_review_queue')
-    .select('item_type,item_id,checker_version,revision,item,video_title,video_url,confidence,segment_ids,cited_segments', { count: 'exact' })
+    .select('item_type,item_id,checker_version,revision,item,video_title,video_url,confidence,segment_ids,cited_segments,reasons', { count: 'exact' })
     .order('created_at').order('item_type').order('item_id')
     .range(page * pageSize, (page + 1) * pageSize - 1)
     .overrideTypes<PipelineReview[], { merge: false }>();
