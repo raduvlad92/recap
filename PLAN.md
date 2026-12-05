@@ -1,35 +1,36 @@
 # Plan
 
-Rebuild collection and analysis as independent services next to the current pipeline, compare both on the same videos, then switch. Decided by the founder on 5 December 2026 ([decision](docs/DECISIONS.md), [design](docs/pipeline/DESIGN.md), [review](docs/tech/PIPELINE-REVIEW-2026-12-05.md)). Sizes are rough estimates, not commitments.
+**Goal (founder, 4 December):** import new videos, analyse the transcripts, and publish cited bullet points and keywords on the website and in the daily recap, fast and without the founder approving things. Only items below 50% confidence go to the founder.
 
-## Phase 0 · Unblock — done 5 December
+**How (founder, 5 December):**
+- Independent services run beside the current pipeline. We compare both on the same videos, then switch ([decision](docs/DECISIONS.md), [design](docs/pipeline/DESIGN.md)).
+- Claude threads build it, under the speed rules in [AGENTS.md](AGENTS.md).
+- Before starting an item, put your thread's name on it. Sizes are rough estimates.
 
-- [x] Decisions recorded; lighter working rules in AGENTS.md; running logs archived in docs/archive.
-- [x] Provider limits checked: Apify account $5 a month; new OpenRouter key $50 total (founder to change to $2 monthly, see docs/v0/MORNING.md).
+## Now
 
-## Phase 1 · Videos and transcripts — live 5 December
+- [ ] **Website cards and daily recap read the new published items**, behind a switch that stays off until the founder approves. Codex drafted it as PR #105. Owner: Speed Up Video Recaps thread.
 
-- [x] Pipeline tables (`pipeline_*`), journal, rehearsal and apply scripts.
-- [x] Discovery service: YouTube public feed every 15 minutes for the three pilot channels.
-- [x] Transcripts service: one Apify run per batch, run-finished webhook, five-minute sweep, numbered segments.
-- [ ] Compare a week of discovery and transcripts against the current pipeline's archive: videos found, delay from upload, caption coverage, cost.
+## Next
 
-## Phase 2 · Takeaways, keywords, checking — about one to two weeks
+- [ ] Compare old and new output on the same pilot videos: accuracy, coverage, cost, and time from upload to publication. The founder decides the switch with one reply.
+- [ ] Checker `ck4`: treat "about", "around", "approximately" and "roughly" as the same qualifier, and "%" the same as "percent".
+- [ ] Labelled test set from saved pilot videos and existing human labels. It needs about an hour of founder labelling.
 
-- [x] Takeaways, Keywords and Checker built, deployed and run on the 10 backfilled pilot videos (5 December).
-- [x] First iteration: `tk2` (evidence phrase, one fact per takeaway) beat `tk1` on the same videos (65% vs 36% passing); `tk2` and checker `ck3` are active.
-- [ ] Number rule: treat "about/around/approximately/roughly" and "%/percent" as the same qualifier (next checker version).
-- [ ] Read the first results with the founder.
-- [ ] Build the labelled test set from saved pilot videos and the existing human labels (about an hour of founder labelling).
-- [ ] Compare old and new on accuracy, coverage, cost and time. Switch `activeVersion` only if the new version wins.
+## Then
 
-## Phase 3 · Switch and clean up — about a week
+- [ ] Switch the website and the daily recap to the new items. Turn off the old collection and analysis workers, and reclaim database space (373 MB of the plan's 500 MB).
+- [ ] Channels become data: switch on catalogue channels by adding rows to `pipeline_channels`, within the budget.
 
-- [ ] Reader cards and the daily recap read `pipeline_published_takeaways` and `pipeline_published_keywords`; a Daily recap service replaces the old briefing worker.
-- [ ] Release the Pipeline v2 owner review screen after applying `0002_pipeline_owner_review` and verifying the private admin route. It shows undecided borderline items for the active versions.
-- [ ] Turn off the old collection and analysis workers; remove the old analysis versions, the release pause machinery and per-reader analysis; reclaim database space (373 MB of the plan's 500 MB today).
-- [ ] Channels become data: switch on catalogue channels by adding rows to `pipeline_channels`, budget permitting.
+## Done
 
-## Next action
-
-Compare the new pipeline's takeaways and keywords with the current pipeline's output for the same pilot videos, start the labelled test set, and connect an owner review screen for borderline items.
+- **5 December, phases 0 and 1.** The founder approved decisions 1 to 5. The pipeline tables, Discovery (feeds every 15 minutes) and Transcripts (one Apify run per batch) are live.
+- **5 December, first analysis.** Takeaways, Keywords and Checker are live:
+  - `tk2` and `ck3` are active;
+  - on the 10 pilot videos, 65% of takeaways and 81% of keywords pass;
+  - cost is about $0.035 per video.
+- **5 December, owner review screen.** Administration → Pipeline v2 review lists borderline items for the active versions, with the cited transcript lines. Approve or Reject decides each one (#104).
+- **5 December, speed rules.**
+  - Claude builds therecap; the ProjectManager's Codex lanes are retired.
+  - CI checks the rules.
+  - The founder's decision is in [DECISIONS](docs/DECISIONS.md).
