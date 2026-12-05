@@ -185,6 +185,7 @@ export function useWorkspace() {
   const [error, setError] = useState<string | null>(null);
   const [loadRequest, setLoadRequest] = useState(0);
   const [archiveRefreshEpoch, setArchiveRefreshEpoch] = useState(0);
+  const [pipelineRefreshEpoch, setPipelineRefreshEpoch] = useState(0);
   const [saveRequest, setSaveRequest] = useState(0);
   const dirty = useRef(false);
   const revision = useRef(0);
@@ -301,8 +302,9 @@ export function useWorkspace() {
   }, [owner, boundary, identityReady, client, loadRequest, install]);
 
   // Keep the derived cards out of saved workspace state and the legacy archive refresh.
+  const hasFollowedYouTube = sources.some(source => source.platform === 'YouTube' && state.followedSourceIds.includes(source.id));
   useEffect(() => {
-    if (!isLoaded || owner === 'guest' || saveStatus !== 'saved') return;
+    if (!isLoaded || owner === 'guest' || saveStatus !== 'saved' || !hasFollowedYouTube) return;
     const abort = new AbortController();
     const stillCurrent = () => !abort.signal.aborted && ownerRef.current === owner && boundaryRef.current === boundary && !deleting.current;
     void (async () => {
@@ -317,7 +319,7 @@ export function useWorkspace() {
       }
     })();
     return () => abort.abort();
-  }, [isLoaded, owner, boundary, saveStatus, loadRequest, archiveRefreshEpoch]);
+  }, [isLoaded, owner, boundary, saveStatus, loadRequest, archiveRefreshEpoch, pipelineRefreshEpoch, hasFollowedYouTube]);
 
   // A serialized conditional update prevents stale tabs from silently winning.
   useEffect(() => {
@@ -535,12 +537,10 @@ export function useWorkspace() {
     const current = generation.current, request = ++archiveRequest.current;
     const stillCurrent = () => !abort.signal.aborted && (ownerRef.current === owner && boundaryRef.current === boundary) && generation.current === current && archiveRequest.current === request;
     setArchive(previous => previous.owner === owner ? { ...previous, loading: true } : { owner, updates: [], error: null, loading: true });
+    setPipelineRefreshEpoch(value => value + 1);
     try {
       const { updates, rejected } = await readWorkspaceArchive(client, owner, viewRef.current.state.customSources, abort.signal);
-      if (stillCurrent()) {
-        setArchive({ owner, updates, error: rejectedArchiveMessage(rejected) });
-        setArchiveRefreshEpoch(value => value + 1);
-      }
+      if (stillCurrent()) setArchive({ owner, updates, error: rejectedArchiveMessage(rejected) });
     } catch (archiveLoadError) {
       if (stillCurrent()) setArchive(previous => ({ owner, updates: previous.owner === owner ? previous.updates : [], error: `Collected history could not be loaded: ${messageFor(archiveLoadError)} Your sources, local changes and collection are preserved. Retry to refresh history only.` }));
     } finally { if (archiveRetryAbort.current === abort) archiveRetryAbort.current = null; }
