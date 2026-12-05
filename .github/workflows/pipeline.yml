@@ -1,0 +1,88 @@
+name: Pipeline services
+on:
+  pull_request:
+    paths:
+      - 'pipeline/**'
+      - '.github/workflows/pipeline.yml'
+  push:
+    branches: [main]
+    paths:
+      - 'pipeline/**'
+      - '.github/workflows/pipeline.yml'
+  workflow_dispatch:
+    inputs:
+      service:
+        description: 'Service to deploy (discovery, transcripts, takeaways, keywords, checker)'
+        required: true
+        type: string
+permissions:
+  contents: read
+concurrency:
+  group: pipeline-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: pipeline
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: pipeline/package-lock.json
+      - run: npm ci
+      - run: npm run check
+      - name: Rehearse database migrations
+        run: |
+          bin="$(ls -d /usr/lib/postgresql/*/bin 2>/dev/null | sort -V | tail -1)"
+          if [ -z "$bin" ]; then echo "::warning::No PostgreSQL on this runner; rehearsal skipped"; exit 0; fi
+          PATH="$bin:$PATH" bash db/rehearse.sh
+
+  # Deploys only the services whose files changed. Runs on main when the
+  # repository variable PIPELINE_AUTO_DEPLOY is 'true', or by hand.
+  deploy:
+    needs: check
+    if: (github.event_name == 'push' && vars.PIPELINE_AUTO_DEPLOY == 'true') || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        service: [discovery, transcripts, takeaways, keywords, checker]
+    defaults:
+      run:
+        working-directory: pipeline
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 2
+      - name: Decide whether this service changed
+        id: changed
+        env:
+          EVENT: ${{ github.event_name }}
+          WANTED: ${{ inputs.service }}
+          SERVICE: ${{ matrix.service }}
+        run: |
+          if [ "$EVENT" = "workflow_dispatch" ]; then
+            [ "$WANTED" = "$SERVICE" ] && echo "deploy=true" >> "$GITHUB_OUTPUT" || echo "deploy=false" >> "$GITHUB_OUTPUT"
+          elif git diff --quiet HEAD^ HEAD -- "services/$SERVICE" shared package.json package-lock.json; then
+            echo "deploy=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "deploy=true" >> "$GITHUB_OUTPUT"
+          fi
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        if: steps.changed.outputs.deploy == 'true'
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: pipeline/package-lock.json
+      - if: steps.changed.outputs.deploy == 'true'
+        run: npm ci
+      - if: steps.changed.outputs.deploy == 'true'
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+        run: npx wrangler deploy -c "services/${{ matrix.service }}/wrangler.jsonc"

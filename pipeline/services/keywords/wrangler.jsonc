@@ -1,0 +1,23 @@
+{
+  "$schema": "../../node_modules/wrangler/config-schema.json",
+  "name": "recap-pipeline-keywords",
+  "main": "src/index.ts",
+  "account_id": "047c2c72488af1dfe1a83f4f9553c501",
+  "compatibility_date": "2026-11-04",
+  "workers_dev": false,
+  "preview_urls": false,
+  "triggers": { "crons": ["*/10 * * * *"] },
+  "vars": { "SUPABASE_URL": "https://zlfdqzabsfndifxiqguo.supabase.co" },
+  "queues": {
+    "consumers": [{
+      "queue": "pipeline-keywords",
+      "max_batch_size": 4,
+      "max_batch_timeout": 30,
+      "max_retries": 5,
+      "max_concurrency": 2,
+      "dead_letter_queue": "pipeline-dead-letter"
+    }],
+    "producers": [{ "binding": "CHECKER_QUEUE", "queue": "pipeline-checker" }]
+  },
+  "observability": { "enabled": true }
+}

@@ -5,8 +5,12 @@ A working v0 of a reader-controlled creator workspace. Follow studios, presenter
 - Review URL: https://recap.filternode.dev
 - Owner checklist: [docs/v0/MORNING.md](docs/v0/MORNING.md)
 - Active v0 plan: [docs/v0/PLAN.md](docs/v0/PLAN.md)
-- Progress and verification: [STATUS.md](STATUS.md), [docs/DEMO-LOG.md](docs/DEMO-LOG.md)
+- Current status and plan: [STATUS.md](STATUS.md), [PLAN.md](PLAN.md) (one page each; older logs in [docs/archive](docs/archive/))
 - Modular creator model: [docs/CREATOR-MODEL.md](docs/CREATOR-MODEL.md)
+
+## Pipeline v2 — December 2026
+
+Collection and analysis are being rebuilt as small independent services in [pipeline/](pipeline/README.md): Discovery, Transcripts, Takeaways, Keywords and Checker. Each has its own queue, schedule, on/off switch, monthly budget and deployment, and each video is processed once for all readers. They run beside the current pipeline until a side-by-side comparison shows they are better. [Design](docs/pipeline/DESIGN.md) · [Why](docs/tech/PIPELINE-REVIEW-2026-12-05.md)
 
 ## Administration and researched creators — D21
 
