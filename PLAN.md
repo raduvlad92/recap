@@ -19,9 +19,8 @@ Rebuild collection and analysis as independent services next to the current pipe
 - [x] Takeaways, Keywords and Checker built, deployed and run on the 10 backfilled pilot videos (5 December).
 - [x] First iteration: `tk2` (evidence phrase, one fact per takeaway) beat `tk1` on the same videos (65% vs 36% passing); `tk2` and checker `ck3` are active.
 - [ ] Number rule: treat "about/around/approximately/roughly" and "%/percent" as the same qualifier (next checker version).
-- [ ] Read the first results with the founder.
-- [ ] Build the labelled test set from saved pilot videos and the existing human labels (about an hour of founder labelling).
-- [ ] Compare old and new on accuracy, coverage, cost and time. Switch `activeVersion` only if the new version wins.
+- [x] Build the [agent-labelled test set](docs/pipeline/PHASE-2-TEST-SET.json) and compare the [retained outputs](docs/pipeline/PHASE-2-COMPARISON.md) on accuracy, coverage, cost and time.
+- [ ] Check an unseen, ordinary scheduled cohort for attribution, qualifications and full-transcript conflicts before a reader switch. Keep `tk2` / `kw1` / `ck3` as the recommended shadow defaults.
 
 ## Phase 3 · Switch and clean up — about a week
 
@@ -32,4 +31,4 @@ Rebuild collection and analysis as independent services next to the current pipe
 
 ## Next action
 
-Compare the new pipeline's takeaways and keywords with the current pipeline's output for the same pilot videos, start the labelled test set, and connect an owner review screen for borderline items.
+Verify the next ordinary cohort against the comparison rubric and prepare the reader and owner review connections for phase 3.

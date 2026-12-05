@@ -27,4 +27,4 @@ On 5 December the founder approved rebuilding collection and analysis as indepen
 - Database: 373 MB of the free plan's 500 MB; the old per-reader archive is the main user of space.
 - The OpenRouter key for the new services has a one-time $50 limit; the founder is asked to change it to $2 a month ([checklist](docs/v0/MORNING.md)).
 - At about $0.035 per video, the $2 monthly budget covers roughly 30 more videos this month after today's tests; later December videos would wait for January unless the owner raises it ([checklist](docs/v0/MORNING.md)).
-- The labelled test set and the comparison against the current pipeline's output for the same videos are the next work (phase 2).
+- The [phase 2 comparison](docs/pipeline/PHASE-2-COMPARISON.md) labels ten videos without founder time. On nine shared videos, `tk2/ck3` had 17 supported takeaways versus 9 from the old pipeline. A fresh scheduled cohort and reader-delivery proof remain before a switch.
