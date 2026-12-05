@@ -9,7 +9,12 @@
 
 ## Now
 
-- [ ] **Website cards and daily recap read the new published items**, behind a switch that stays off until the founder approves. Codex drafted it as PR #105. Owner: Speed Up Video Recaps thread.
+- [ ] **Website cards and the daily recap read the new published items.**
+  - Reader cards read `pipeline_published_*` directly.
+  - A new Daily recap service writes recap snapshots.
+  - It switches on when ready, because the new pipeline won the comparison.
+  - Codex's #105 was closed because it rewrote the old recap function.
+  - Owner: Speed Up Video Recaps thread.
 
 ## Next
 
