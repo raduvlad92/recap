@@ -1,5 +1,30 @@
 # Decisions and interview
 
+## 5 December 2026 — keep the project fast: Claude builds, and CI enforces the speed rules
+
+The founder said: "please rewrite the memory and plan for this project so that openai cannot make it slow again and continue on what you build".
+
+1. **Claude threads build therecap.**
+   - The ProjectManager now lists therecap as Claude-only, and its Codex lanes TA, TB and TC are retired.
+   - Its four scheduled Flow 9 checks are paused. They were 72-hour observation readbacks.
+   - Codex's own memory and the ProjectManager's plan now record this, so a new session doesn't bring back the old habits.
+   - Codex had drafted PRs #103, #104 and #105 for the new pipeline. The owner thread reviews them and merges or closes them.
+2. **Speed rules come first in [AGENTS.md](../AGENTS.md):**
+   - small pull requests, merged when the checks pass;
+   - no release windows, merge freezes, quiet periods or observation clocks;
+   - nothing that pauses everything;
+   - founder approval only for spending above the budget, deleting data, contacting customers and new subscriptions;
+   - proof that matches the risk;
+   - a 30-minute timebox;
+   - no new process unless the founder names it.
+3. **CI enforces what it can:**
+   - `.github/scripts/speed-rules.mjs` keeps STATUS, PLAN, AGENTS and the founder checklist short;
+   - it blocks large paperwork-only pull requests unless they are labelled `docs-ok`;
+   - it keeps the old pipeline's collection code frozen unless a pull request is labelled `old-pipeline-ok`;
+   - `pipeline/test/speed-contract.test.ts` fails if feeds are checked less often than every 30 minutes, if a service loses its queue, or if services start importing each other's code.
+
+This supersedes the 3 December "quiet main" practice, release trains for therecap, and the restarts of the 72-hour observation.
+
 ## 5 December 2026 — rebuild collection and analysis as independent services
 
 The founder said the project and pipeline are far too slow and asked for a faster design built from independent services that run in parallel and can be replaced on their own. After the [pipeline review](tech/PIPELINE-REVIEW-2026-12-05.md), the founder approved all five recommendations ("do 1 to 5"):

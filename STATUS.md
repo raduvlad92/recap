@@ -6,6 +6,12 @@ One page, edited in place. The running log up to 4 December is in [docs/archive]
 
 On 5 December the founder approved rebuilding collection and analysis as independent services beside the current pipeline, comparing both on the same videos, then switching ([decision](docs/DECISIONS.md), [review](docs/tech/PIPELINE-REVIEW-2026-12-05.md), [design](docs/pipeline/DESIGN.md), [plan](PLAN.md)).
 
+## How work runs (5 December)
+
+- Claude threads build therecap, under the speed rules in [AGENTS.md](AGENTS.md). The founder asked for this so OpenAI's agents can't make the project slow again.
+- The ProjectManager's Codex lanes TA, TB and TC are retired. Its four scheduled 72-hour Flow 9 checks are paused.
+- CI enforces the rules: `.github/scripts/speed-rules.mjs` checks every pull request, and `pipeline/test/speed-contract.test.ts` keeps the services fast and independent.
+
 ## Website and current pipeline
 
 - recap.filternode.dev runs on Cloudflare from main; sign-in uses the Clerk development instance.
@@ -19,7 +25,14 @@ On 5 December the founder approved rebuilding collection and analysis as indepen
 - **Version 1 results (10 videos):** 18 of 50 takeaways passed and 98 of 150 keywords passed (4 borderline for the owner). About 23 of the 32 failed takeaways were stopped by the rules, mostly because the model cited a segment next to the right one, plus a few false alarms from the name rule. Total spend for the batch **$0.47, about $0.05 per video**.
 - **Version 2, active since 05:45 UTC:** one fact per takeaway plus a short exact phrase that code uses to place the citation (`tk2`); checker `ck3` takes names from nearby segments, the title or the channel and keeps numbers strict, and checks keywords with a cheaper model. On the same 10 videos: **28 of 43 takeaways pass (65%, up from 36%)**, citations are tighter (2.2 segments instead of 3.0), every video has published takeaways, and **122 of 150 keywords pass (81%)**. Six borderline items wait for the owner. The remaining failures are mostly real catches (dropped qualifications, one-source claims stated as fact, scope widened); a few come from the number rule treating "about" and "around" as different.
 - **Cost:** $0.88 in total today including both versions and re-checks; steady state is about **$0.035 per video** (transcript $0.004, takeaways $0.022, keywords $0.0015, checks $0.008). From discovery to checked takeaways took about five minutes.
-- **Not yet visible on the website.** The new results sit in `pipeline_published_takeaways` and `pipeline_published_keywords`; reader cards, the daily recap and an owner review screen connect in phase 3.
+- **Not yet visible on the website.** The new results sit in `pipeline_published_takeaways` and `pipeline_published_keywords`. Two pull requests, drafted by Codex this morning and now being finished here, connect them:
+  - #104, the owner review screen;
+  - #105, reader cards and the daily recap, behind a switch.
+- **Live check, 09:29 UTC:**
+  - all three feeds were checked at 09:15 and were healthy;
+  - there have been no new uploads since this morning's 11;
+  - 28 takeaways and 122 keywords are published;
+  - spending so far is $0.88.
 - Two bugs found by the first live run and fixed with tests: Workers reject `fetch` called with another `this`; YouTube's feed header omits the channel ID's "UC" prefix.
 
 ## Known limits

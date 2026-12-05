@@ -2,9 +2,8 @@ import { modelSettings, runJobs, type AnalysisStore, type JobContext, type JobOu
 import { keywordRuleProblems } from '../../../shared/grounding';
 import { estimateCallUsd, type callJson } from '../../../shared/openrouter';
 import { numberSetting, stringSetting } from '../../../shared/service';
-import { renderSegments } from '../../../shared/segments';
-import { VERSION, type PipelineMessage, type Segment } from '../../../shared/types';
-import { splitParts, type Source } from '../../takeaways/src/takeaways';
+import { renderSegments, splitParts } from '../../../shared/segments';
+import { VERSION, type PipelineMessage, type Segment, type Source } from '../../../shared/types';
 
 export const KINDS = ['person', 'organization', 'product', 'place', 'topic', 'other'] as const;
 export type Kind = typeof KINDS[number];

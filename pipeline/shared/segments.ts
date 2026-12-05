@@ -85,3 +85,16 @@ export function isSegmentArray(value: unknown): value is Segment[] {
   return Array.isArray(value) && value.length > 0 && value.every((s, index) => s && typeof s === 'object'
     && (s as Segment).i === index + 1 && Number.isFinite((s as Segment).start) && typeof (s as Segment).text === 'string' && (s as Segment).text.length > 0);
 }
+
+/** Split segments into parts whose rendered text stays under maxChars. */
+export function splitParts(segments: readonly Segment[], maxChars: number): Segment[][] {
+  const parts: Segment[][] = [];
+  let current: Segment[] = [], size = 0;
+  for (const segment of segments) {
+    const length = String(segment.i).length + segment.text.length + 4;
+    if (current.length && size + length > maxChars) { parts.push(current); current = []; size = 0; }
+    current.push(segment); size += length;
+  }
+  if (current.length) parts.push(current);
+  return parts;
+}

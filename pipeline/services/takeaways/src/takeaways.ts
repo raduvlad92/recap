@@ -1,10 +1,12 @@
 import { modelSettings, runJobs, type AnalysisStore, type JobContext, type JobOutcome } from '../../../shared/analysis';
 import { estimateCallUsd, type callJson } from '../../../shared/openrouter';
 import { numberSetting, stringSetting } from '../../../shared/service';
-import { quoteFor, renderSegments } from '../../../shared/segments';
-import { VERSION, type PipelineMessage, type Segment } from '../../../shared/types';
+import { quoteFor, renderSegments, splitParts } from '../../../shared/segments';
+import { VERSION, type PipelineMessage, type Segment, type Source } from '../../../shared/types';
 
-export interface Source { title: string; segments: Segment[] }
+export { splitParts } from '../../../shared/segments';
+export type { Source } from '../../../shared/types';
+
 export interface TakeawayRow {
   video_id: string; version: string; position: number; text: string;
   segment_from: number; segment_to: number; quote: string; start_seconds: number;
@@ -148,19 +150,6 @@ export function validTakeaways(value: unknown, segments: readonly Segment[], max
     if (out.length >= max) break;
   }
   return out;
-}
-
-/** Split segments into parts whose rendered text stays under maxChars. */
-export function splitParts(segments: readonly Segment[], maxChars: number): Segment[][] {
-  const parts: Segment[][] = [];
-  let current: Segment[] = [], size = 0;
-  for (const segment of segments) {
-    const length = String(segment.i).length + segment.text.length + 4;
-    if (current.length && size + length > maxChars) { parts.push(current); current = []; size = 0; }
-    current.push(segment); size += length;
-  }
-  if (current.length) parts.push(current);
-  return parts;
 }
 
 const userPrompt = (title: string, part: readonly Segment[]) => `Title: ${title}\n\nTranscript segments:\n${renderSegments(part)}`;

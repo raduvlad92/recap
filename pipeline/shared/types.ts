@@ -21,6 +21,9 @@ export interface BaseEnv {
   SUPABASE_SECRET_KEY: string;
 }
 
+/** A video's title and its numbered transcript segments, as the analysis services read them. */
+export interface Source { title: string; segments: Segment[] }
+
 /** Returns a valid message or null. Consumers acknowledge null messages. */
 export function parseMessage(body: unknown): PipelineMessage | null {
   if (!body || typeof body !== 'object' || Array.isArray(body)) return null;
