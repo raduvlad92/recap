@@ -16,8 +16,10 @@ Rebuild collection and analysis as independent services next to the current pipe
 
 ## Phase 2 · Takeaways, keywords, checking — about one to two weeks
 
-- [x] Takeaways, Keywords and Checker services built and deployed (switched off until the first transcripts arrive).
-- [ ] Run them on the backfilled pilot videos; read the first results with the founder.
+- [x] Takeaways, Keywords and Checker built, deployed and run on the 10 backfilled pilot videos (5 December).
+- [x] First iteration: `tk2` (evidence phrase, one fact per takeaway) beat `tk1` on the same videos (65% vs 36% passing); `tk2` and checker `ck3` are active.
+- [ ] Number rule: treat "about/around/approximately/roughly" and "%/percent" as the same qualifier (next checker version).
+- [ ] Read the first results with the founder.
 - [ ] Build the labelled test set from saved pilot videos and the existing human labels (about an hour of founder labelling).
 - [ ] Compare old and new on accuracy, coverage, cost and time. Switch `activeVersion` only if the new version wins.
 
@@ -30,4 +32,4 @@ Rebuild collection and analysis as independent services next to the current pipe
 
 ## Next action
 
-Watch the first scheduled Discovery and Transcripts runs, then switch on Takeaways, Keywords and Checker for the backfilled videos and review the output.
+Compare the new pipeline's takeaways and keywords with the current pipeline's output for the same pilot videos, start the labelled test set, and connect an owner review screen for borderline items.
