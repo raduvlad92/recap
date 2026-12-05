@@ -69,13 +69,13 @@ describe('Cloudflare host boundaries', () => {
     })));
     expect(result).toEqual(['one', 'two']); expect(hostRuntime()).toBeUndefined();
   });
-  it('maps all 15 HTTP handlers and keeps catalogue priority over SPA navigation', () => {
-    expect(Object.keys(handlers)).toHaveLength(15);
+  it('maps all 16 HTTP handlers and keeps catalogue priority over SPA navigation', () => {
+    expect(Object.keys(handlers)).toHaveLength(16);
     for (const name of Object.keys(handlers).filter(name => name !== 'catalogue')) expect(routeName('/api/' + name)).toBe(name);
     expect(routeName('/creators/example/')).toBe('catalogue'); expect(routeName('/sitemap.xml')).toBe('catalogue');
   });
   it('blocks shadow private reads, writes, manual generation and default scheduler URLs before any network', async () => {
-    for (const name of ['admin', 'collect', 'content-analysis-reconciliation', 'keyword-learning', 'keyword-learning-worker', 'daily-briefings']) {
+    for (const name of ['admin', 'collect', 'content-analysis-reconciliation', 'keyword-learning', 'keyword-learning-worker', 'daily-briefings', 'pipeline-reader-cards']) {
       const response = await handleWeb(new Request('https://recap.filternode.dev/api/' + name, { method: 'POST' }), bindings());
       expect(response.status).toBe(503); expect(response.headers.get('cache-control')).toBe('no-store');
     }
