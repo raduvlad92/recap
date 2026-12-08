@@ -17,6 +17,48 @@ export interface DiscoveryStore {
   /** Inserts new videos and returns only the IDs that did not exist before. */
   insertVideos(rows: VideoRow[]): Promise<string[]>;
   recordCheck(channelId: string, check: ChannelCheck): Promise<void>;
+  /** Reader follows as saved: each reader's sources and followed source IDs. */
+  readerFollows(): Promise<Array<{ sources: unknown; followed: unknown }>>;
+  /** Every pipeline channel with its switch. */
+  allChannels(): Promise<Array<{ channel_id: string; enabled: boolean }>>;
+  addChannels(channelIds: string[]): Promise<void>;
+  setEnabled(channelIds: string[], enabled: boolean): Promise<void>;
+}
+
+const CHANNEL_URL = /^https:\/\/(?:www\.|m\.)?youtube\.com\/channel\/(UC[A-Za-z0-9_-]{22})(?:[/?#]|$)/;
+
+/** YouTube channels that at least one reader follows, most-followed first. */
+export function followedChannelIds(readers: Array<{ sources: unknown; followed: unknown }>): string[] {
+  const counts = new Map<string, number>();
+  for (const reader of readers) {
+    const followed = new Set(Array.isArray(reader.followed) ? reader.followed : []);
+    const mine = new Set<string>();
+    for (const source of Array.isArray(reader.sources) ? reader.sources : []) {
+      if (!source || typeof source !== 'object' || !followed.has(source.id) || source.platform !== 'YouTube') continue;
+      const id = typeof source.url === 'string' ? CHANNEL_URL.exec(source.url.trim())?.[1] : undefined;
+      if (id) mine.add(id);
+    }
+    for (const id of mine) counts.set(id, (counts.get(id) ?? 0) + 1);
+  }
+  return [...counts.entries()].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0])).map(([id]) => id);
+}
+
+/** With `followReaders` on, the channels readers follow are collected and the
+ * rest are paused (never deleted). `maxChannels` caps how many run at once. */
+export async function syncFollowedChannels(store: DiscoveryStore, service: ServiceRow): Promise<{ added: number; enabled: number; paused: number } | null> {
+  if (service.settings.followReaders !== true) return null;
+  const max = numberSetting(service, 'maxChannels', 60, 1, 500);
+  const wanted = followedChannelIds(await store.readerFollows()).slice(0, max);
+  const existing = await store.allChannels();
+  const known = new Map(existing.map(c => [c.channel_id, c.enabled]));
+  const add = wanted.filter(id => !known.has(id));
+  const enable = wanted.filter(id => known.get(id) === false);
+  const keep = new Set(wanted);
+  const pause = existing.filter(c => c.enabled && !keep.has(c.channel_id)).map(c => c.channel_id);
+  if (add.length) await store.addChannels(add);
+  if (enable.length) await store.setEnabled(enable, true);
+  if (pause.length) await store.setEnabled(pause, false);
+  return { added: add.length, enabled: enable.length, paused: pause.length };
 }
 
 export interface DiscoveryDeps {
@@ -97,6 +139,13 @@ export async function runDiscovery(deps: DiscoveryDeps): Promise<DiscoveryResult
   const service = await deps.store.service();
   if (!service.enabled) { log('discovery', 'skipped', { reason: 'disabled' }); return { skipped: 'disabled', channels: [] }; }
   const backfillDays = numberSetting(service, 'backfillDays', 7, 0, 60);
+  try {
+    const sync = await syncFollowedChannels(deps.store, service);
+    if (sync && (sync.added || sync.enabled || sync.paused)) log('discovery', 'channels_synced', sync);
+  } catch (error) {
+    // Reading follows must never stop the feeds that are already collected.
+    log('discovery', 'channel_sync_failed', { error: errorMessage(error) });
+  }
   const channels = await deps.store.channels();
   const results = await mapLimit(channels, 6, channel => checkChannel(channel, backfillDays, deps));
   log('discovery', 'pass', {

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { ServiceRow } from '../../../shared/service';
 import type { PipelineMessage } from '../../../shared/types';
-import { feedUrl, newVideoRows, runDiscovery, type Channel, type ChannelCheck, type DiscoveryStore, type VideoRow } from '../src/discovery';
+import { feedUrl, followedChannelIds, newVideoRows, runDiscovery, syncFollowedChannels, type Channel, type ChannelCheck, type DiscoveryStore, type VideoRow } from '../src/discovery';
 import { parseYouTubeFeed } from '../src/feed';
 
 const CHANNEL = 'UCeeFfhMcJa1kjtfZAGskOCA';
@@ -59,6 +59,10 @@ function memoryStore(enabled = true) {
     channels: async () => [{ channel_id: CHANNEL, title: null, added_at: '2026-12-05T00:00:00Z' }],
     insertVideos: async rows => rows.filter(r => !videos.has(r.video_id)).map(r => { videos.set(r.video_id, r); return r.video_id; }),
     recordCheck: async (id, check) => { checks.push([id, check]); },
+    readerFollows: async () => [],
+    allChannels: async () => [],
+    addChannels: async () => {},
+    setEnabled: async () => {},
   };
   return { store, videos, checks };
 }
@@ -147,5 +151,40 @@ describe('real YouTube feed shape', () => {
     const result = await runDiscovery({ store, now: () => new Date('2026-12-05T01:00:00Z'), send: async () => {}, fetcher: (async () => new Response(xml)) as unknown as typeof fetch });
     expect(result.channels[0]).toMatchObject({ status: 'ok', entries: 2, newVideos: 1 });
     expect([...videos.keys()]).toEqual(['aaaaaaaaaaa']);
+  });
+});
+
+describe('channels follow readers', () => {
+  const UC = (n: string) => 'UC' + n.repeat(22);
+  const readers = [
+    { followed: ['a', 'b', 'x'], sources: [
+      { id: 'a', platform: 'YouTube', url: `https://www.youtube.com/channel/${UC('a')}` },
+      { id: 'b', platform: 'YouTube', url: `https://www.youtube.com/channel/${UC('b')}/videos` },
+      { id: 'c', platform: 'YouTube', url: `https://www.youtube.com/channel/${UC('c')}` },
+      { id: 'x', platform: 'X', url: 'https://x.com/someone' },
+    ] },
+    { followed: ['b2'], sources: [{ id: 'b2', platform: 'YouTube', url: `https://www.youtube.com/channel/${UC('b')}` }] },
+    { followed: null, sources: 'broken' },
+  ];
+
+  it('lists followed YouTube channels, most-followed first', () => {
+    expect(followedChannelIds(readers)).toEqual([UC('b'), UC('a')]);
+  });
+
+  it('adds and re-enables followed channels, pauses unfollowed ones, and stays off unless asked', async () => {
+    const calls: string[] = [];
+    const store = {
+      ...memoryStore().store,
+      readerFollows: async () => readers,
+      allChannels: async () => [{ channel_id: UC('a'), enabled: false }, { channel_id: UC('d'), enabled: true }, { channel_id: UC('e'), enabled: false }],
+      addChannels: async (ids: string[]) => { calls.push('add ' + ids.join()); },
+      setEnabled: async (ids: string[], on: boolean) => { calls.push(`${on ? 'on' : 'off'} ${ids.join()}`); },
+    };
+    const service = (settings: Record<string, unknown>) => ({ name: 'discovery' as const, enabled: true, monthly_budget_usd: 0, settings });
+    expect(await syncFollowedChannels(store, service({}))).toBeNull();
+    expect(await syncFollowedChannels(store, service({ followReaders: true }))).toEqual({ added: 1, enabled: 1, paused: 1 });
+    expect(calls).toEqual([`add ${UC('b')}`, `on ${UC('a')}`, `off ${UC('d')}`]);
+    calls.length = 0;
+    expect(await syncFollowedChannels(store, service({ followReaders: true, maxChannels: 1 }))).toEqual({ added: 1, enabled: 0, paused: 1 });
   });
 });
