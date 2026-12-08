@@ -27,7 +27,7 @@ function context(answers: (request: Parameters<JobContext['call']>[0]) => unknow
 
 describe('step-by-step guide coverage', () => {
   it('keeps all eight ordered steps and quotes, and checks them with a different model', async () => {
-    const { job, call } = context(request => request.schemaName === 'guide_steps' ? draft : { status: 'complete' });
+    const { job, call } = context(request => request.schemaName === 'guide_steps' ? draft : { status: 'complete', notes: '' });
     const result = await extractGuide(source, job);
     expect(result.status).toBe('complete');
     expect(result.steps.map(step => step.text)).toEqual(instructions);
@@ -41,17 +41,30 @@ describe('step-by-step guide coverage', () => {
       const firstPart = String(request.user).includes('Assigned segments: 1–');
       if (request.schemaName === 'guide_steps') return firstPart
         ? { status: 'steps', steps: [draft.steps[0]] } : { status: 'none', steps: [] };
-      return { status: firstPart ? 'complete' : 'incomplete' };
+      return { status: firstPart ? 'complete' : 'incomplete', notes: '' };
     });
     await expect(extractGuide({ ...source, segments }, job)).resolves.toEqual({ status: 'incomplete', steps: [] });
     expect(call.mock.calls.some(([request]) => request.schemaName === 'guide_coverage'
       && request.user.includes(instructions.at(-1)) && request.user.endsWith('[]'))).toBe(true);
   });
 
+  it('repairs a step the draft missed and independently checks the revised list', async () => {
+    let checks = 0;
+    const { job, call } = context(request => {
+      if (request.schemaName === 'guide_coverage') return ++checks === 1
+        ? { status: 'revise', notes: 'The final check in segment 8 is missing.' } : { status: 'complete', notes: '' };
+      return String(request.user).includes('Coverage feedback') ? draft : { ...draft, steps: draft.steps.slice(0, -1) };
+    });
+    const result = await extractGuide(source, job);
+    expect(result.steps.map(step => step.text)).toEqual(instructions);
+    expect(call.mock.calls.map(([request]) => request.schemaName))
+      .toEqual(['guide_steps', 'guide_coverage', 'guide_steps', 'guide_coverage']);
+  });
+
   it('checks Instagram caption instructions alongside media without inventing timestamps', async () => {
     const caption = 'Before loosening the collar, unplug the lamp.';
     const { job, call } = context(request => request.schemaName === 'guide_steps'
-      ? { status: 'steps', steps: [{ text: 'Unplug the lamp.', from: 2, to: 2 }] } : { status: 'complete' });
+      ? { status: 'steps', steps: [{ text: 'Unplug the lamp.', from: 2, to: 2 }] } : { status: 'complete', notes: '' });
     const result = await extractGuide({ ...source, video_id: 'instagram:sample', caption,
       segments: [{ i: 1, start: 5, text: 'Visual observation: the shade is lifted.' }] }, job);
     expect(result.steps[0]).toMatchObject({ quote: 'Authored caption: ' + caption, startSeconds: null });
