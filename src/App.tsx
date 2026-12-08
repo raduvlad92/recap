@@ -16,7 +16,8 @@ import { CardSourcePanel, CardImagePreview } from './components/CardSourcePanel'
 import { YouTubeCard, VideoTranscript, VideoTakeaways } from './components/YouTubeCard';
 import { ContentProcessingStatus, UnclassifiedVideoUpdates } from './components/ContentProcessingStatus';
 import { VideoKeywordStrip } from './components/VideoKeywordStrip';
-import { getVideoKeywords, getVideoTranscript } from './lib/video';
+import { getVideoKeywords, hasVideoTranscript } from './lib/video';
+import { mergePipelineVideos, usePipelineVideos } from './lib/pipeline-reader';
 import { getPublishedContentProcessing } from './lib/content-processing';
 import { SocialPostCard, SocialPostContent, socialPostProvenance } from './components/SocialPostCard';
 import { languages, translator, formatCount, readerMessage } from './components/ui';
@@ -78,7 +79,10 @@ function External({ url, children }: { url: string; children: ReactNode }) {
 export default function App() {
   const workspace = useWorkspace();
   const auth = useRecapAuth();
-  const { state, sources, updates, creators } = workspace;
+  const { state, sources, creators } = workspace;
+  // Pipeline v2 cards replace archived results for the same video when the `recap` switch is on.
+  const pipelineVideos = usePipelineVideos(state.followedSourceIds.join(','));
+  const updates = useMemo(() => mergePipelineVideos(workspace.updates, pipelineVideos), [workspace.updates, pipelineVideos]);
   const locale = state.settings.interfaceLanguage;
   const t = translator(locale);
   const n = (value: number) => formatCount(value, locale);
@@ -366,7 +370,7 @@ export default function App() {
     const brands = youtube ? update.brands.filter(brand => publishedLabels.has(brand.toLocaleLowerCase())) : update.brands;
     const processing = youtube ? getPublishedContentProcessing(update) : undefined;
     return <><div className="detail-source"><Avatar creator={contributor} label={identity.name} color={publisher?.color} /><div><button className="detail-source-name" onClick={() => contributor ? chooseSelection({ kind: 'creator', id: contributor.id }) : chooseSelection({ kind: 'source', id: update.sourceId })}><strong>{identity.name}</strong></button>{contributor && source ? <button className="detail-source-channel" onClick={() => chooseSelection({ kind: 'source', id: source.id })}>{source.name === contributor.name ? t('platformChannel', { platform: source.platform }) : source.name}</button> : !contributor && publisher && publisher.name !== identity.name ? <span className="detail-source-publisher">{t('publishedBy', { name: publisher.name })}</span> : null}<p><PlatformIcon platform={source?.platform} size={14} />{source?.platform}<span>{update.publishedAt ? longDate(dayKey(update.publishedAt, state.settings.timezone), state.settings.interfaceLanguage) : t('unknownDate')}</span></p></div>{actionButtons(update, true)}</div>{social ? <><SocialPostContent key={update.id} update={update} detail /><p className="provenance social-post-detail-provenance">{socialPostProvenance(update, locale)}</p></> : <><h3 className="detail-title">{update.title}</h3>{!youtube && <p className="detail-summary">{update.summary}</p>}</>}
-      {youtube && <section className="detail-section"><h4>{t('takeaways')}</h4><VideoTakeaways update={update} processing={processing} /><ContentProcessingStatus update={update} processing={processing} />{videoKeywords.length > 0 && <VideoKeywordStrip keywords={videoKeywords} timingBasis={update.videoSummary?.timingBasis} onKeyword={topic => { setTopicFilter(current => current === topic ? '' : topic); closeDialog(); }} />}{getVideoTranscript(update) && <button className="transcript-button" onClick={() => setDialog({ kind: 'transcript', update })}>{t('fullTranscript')}<ArrowUpRight size={14} aria-hidden="true" /></button>}</section>}
+      {youtube && <section className="detail-section"><h4>{t('takeaways')}</h4><VideoTakeaways update={update} processing={processing} /><ContentProcessingStatus update={update} processing={processing} />{videoKeywords.length > 0 && <VideoKeywordStrip keywords={videoKeywords} timingBasis={update.videoSummary?.timingBasis} onKeyword={topic => { setTopicFilter(current => current === topic ? '' : topic); closeDialog(); }} />}{hasVideoTranscript(update) && <button className="transcript-button" onClick={() => setDialog({ kind: 'transcript', update })}>{t('fullTranscript')}<ArrowUpRight size={14} aria-hidden="true" /></button>}</section>}
       {update.coverage && <div className="coverage-note"><CheckCircle2 size={16} /><span>{update.coverage}</span></div>}
       {update.insights.length > 0 && <section className="detail-section"><h4>{t('evidence')}</h4><ul className="insight-list">{update.insights.map((insight, index) => <li key={index}>{insight}</li>)}</ul></section>}
       {!social && !youtube && update.content && <section className="detail-section"><h4>{update.contentKind === 'transcript' ? t('transcriptExtract') : t('sourceExtract')}</h4><p className="source-text-extract">{update.content.slice(0, 1400)}{update.content.length > 1400 ? '…' : ''}</p><p className="small-copy">{t('extractNote')}</p></section>}

@@ -120,7 +120,16 @@ export function getContentProcessing(update: SourceUpdate & {processing?:Content
 }
 /** Published annotations remain readable while additional proposals await a decision. */
 export function getPublishedContentProcessing(update: SourceUpdate): ContentProcessing {
- return resolveContentProcessing(update, true);
+ return update.pipeline ? pipelineProcessing(update.pipeline) : resolveContentProcessing(update, true);
+}
+/** Pipeline v2 cards: transcript, then independently checked takeaways and keywords. */
+function pipelineProcessing(card: NonNullable<SourceUpdate['pipeline']>): ContentProcessing {
+ const stage = (state: typeof card.takeawayState, published: number) => published ? 'ready' as const
+  : state === 'running' ? 'running' as const : state === 'review' || state === 'waiting' ? 'pending' as const : 'empty' as const;
+ return { ruleVersion: 'content-v1',
+  content: card.transcript === 'ready' ? 'ready' : card.transcript === 'pending' ? 'pending' : 'unavailable',
+  recap: card.transcript === 'missing' || card.transcript === 'short' ? 'unavailable' : stage(card.takeawayState, card.takeaways.length),
+  keywords: card.transcript === 'short' ? 'empty' : stage(card.keywordState, card.keywords.length) };
 }
 export function hasPublishedAnalysis(update: SourceUpdate): boolean {
  const published=getPublishedContentProcessing(update);

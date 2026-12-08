@@ -14,7 +14,7 @@
   - A new Daily recap service writes recap snapshots.
   - It switches on when ready, because the new pipeline won the comparison.
   - Codex's #105 was closed because it rewrote the old recap function.
-  - Owner: Speed Up Video Recaps thread.
+  - Owner: PM MVP lane (took over 8 Dec, Speed Up thread idle).
 
 ## Next
 

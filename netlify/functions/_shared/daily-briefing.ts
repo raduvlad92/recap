@@ -235,31 +235,34 @@ export function createDailyBriefingsHandler(overrides: Partial<{ env: Env; db: (
       if (cursor && !dayPattern.test(cursor)) return fail('invalid_briefing_cursor', 400);
       let query = db.from('daily_briefings').select('*').eq('reader_id', readerId).is('deleted_at', null).order('local_date', { ascending: false }).limit(limit + 1);
       if (cursor) query = query.lt('local_date', cursor);
-      const [result, workspace, schedule, budget] = await Promise.all([
+      const [result, workspace, schedule, budget, v2] = await Promise.all([
         query, db.from('reader_workspaces').select('state').eq('user_id', readerId).maybeSingle(),
         db.rpc('read_owner_daily_briefing_schedule', { p_reader_id: readerId }),
         readMonthlyProviderBudget(db),
+        db.from('pipeline_services').select('enabled').eq('name', 'recap').maybeSingle(),
       ]);
       if (result.error || workspace.error || schedule.error) return fail('briefing_read_failed', 502);
-      const pipeline = schedule.data && env('HOSTING_MODE') === 'active' ? await readPipelineHealth(async () => {
+      // Pipeline v2's Daily recap service writes recaps when its switch is on; the old schedule and its notices no longer apply.
+      const v2Enabled = !v2.error && v2.data?.enabled === true;
+      const pipeline = !v2Enabled && schedule.data && env('HOSTING_MODE') === 'active' ? await readPipelineHealth(async () => {
         const { data, error } = await db.rpc('read_daily_pipeline_health');
         return error ? null : data;
       }) : undefined;
       const rows = result.data || [], briefings = rows.slice(0, limit).map(clientBriefing);
       let nextDueAt: string | null = null;
       const settings = workspace.data?.state?.settings;
-      const enabled = dailyBriefingRuntimeAllowed(env) && schedule.data?.enabled === true;
+      const enabled = v2Enabled || dailyBriefingRuntimeAllowed(env) && schedule.data?.enabled === true;
       if (settings && typeof settings.timezone === 'string' && typeof settings.deliveryTime === 'string') {
         try {
           nextDueAt = briefingCycle(now(), settings.timezone, settings.deliveryTime).nextDueAt;
-          const consumedDay = schedule.data?.lastLocalDate;
+          const consumedDay = v2Enabled ? (cursor ? null : briefings[0]?.localDate) : schedule.data?.lastLocalDate;
           if (typeof consumedDay === 'string' && dayPattern.test(consumedDay) && consumedDay >= localParts(Date.parse(nextDueAt), settings.timezone).day) {
             nextDueAt = localBriefingCutoff(addDay(consumedDay, 1), settings.deliveryTime, settings.timezone);
           }
         } catch { /* Invalid settings are a visible unscheduled state. */ }
       }
       return json({ briefings, nextCursor: rows.length > limit ? briefings[briefings.length - 1].localDate : null, nextDueAt: enabled ? nextDueAt : null, enabled,
-        ...(budget ? { paidProcessingPaused: budget.paused } : {}), ...(pipeline?.status === 'degraded' ? { pipeline } : {}) } satisfies DailyBriefingPage);
+        ...(budget && !v2Enabled ? { paidProcessingPaused: budget.paused } : {}), ...(pipeline?.status === 'degraded' ? { pipeline } : {}) } satisfies DailyBriefingPage);
     } catch (error) { return errorResponse(error); }
   };
 }

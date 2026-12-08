@@ -12,7 +12,7 @@ on:
   workflow_dispatch:
     inputs:
       service:
-        description: 'Service to deploy (discovery, transcripts, takeaways, keywords, checker)'
+        description: 'Service to deploy (discovery, transcripts, takeaways, keywords, checker, recap)'
         required: true
         type: string
 permissions:
@@ -52,7 +52,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        service: [discovery, transcripts, takeaways, keywords, checker]
+        service: [discovery, transcripts, takeaways, keywords, checker, recap]
     defaults:
       run:
         working-directory: pipeline

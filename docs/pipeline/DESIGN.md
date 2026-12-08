@@ -22,7 +22,7 @@ Approved by the founder on 5 December 2026 ([decision](../DECISIONS.md), [review
 | `takeaways` | queue `pipeline-takeaways`, cron sweep | `pipeline_transcripts` | `pipeline_takeaways`, its `pipeline_analysis_runs` rows, spend | `pipeline-checker` queue |
 | `keywords` | queue `pipeline-keywords`, cron sweep | `pipeline_transcripts` | `pipeline_keywords`, its `pipeline_analysis_runs` rows, spend | `pipeline-checker` queue |
 | `checker` | queue `pipeline-checker`, cron sweep | takeaways, keywords, transcripts | `pipeline_verdicts`, its `pipeline_analysis_runs` rows, spend | — |
-| `recap` | phase 3 | published views + reader follows | daily recaps | — |
+| `recap` | cron every 5 min | published views, reader settings and follows | `daily_briefings` rows (the reader's recap history) | — |
 
 Each queue is named after its only consumer (its inbox). Cloudflare Queues allow one consumer per queue, so a producer sends one message to each inbox that needs it.
 
@@ -80,3 +80,9 @@ The founder kept total monthly spending at $20. The current pipeline keeps its o
 1. Discovery and Transcripts run beside the current collection on the three pilot channels.
 2. Takeaways, Keywords and Checker run on the same videos; the test set compares old and new.
 3. Reader cards and the daily recap read the published views; the old workers are switched off and removed.
+
+## Readers (phase 3, 8 December)
+
+- **Switch.** `pipeline_services.recap.enabled` decides whether readers see Pipeline v2. Off: the website shows the old archive as before.
+- **Cards.** `GET /api/reader-videos` returns the reader's followed YouTube channels that are in `pipeline_channels`, their videos, and only published takeaways and keywords. A v2 result replaces the archived takeaways for the same video and keeps the card's identity (saved and read-later marks). Transcripts load on request.
+- **Daily recap.** The `recap` service writes one `daily_briefings` row per reader and local day, within five minutes of the reader's delivery time, so history, export, deletion and reminders keep working. Up to five topics (one per video, ranked by the reader's interests), each takeaway with its transcript quote and a timestamped link. Videos that missed an earlier recap join the next one as late arrivals. No model call and no spend.
