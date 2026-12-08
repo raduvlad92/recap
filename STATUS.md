@@ -1,46 +1,48 @@
-# Current status · 5 December 2026
+# Current status · 8 December 2026
 
 One page, edited in place. The running log up to 4 December is in [docs/archive](docs/archive/STATUS-2026-10-15-to-2026-12-04.md).
 
 ## Direction
 
-On 5 December the founder approved rebuilding collection and analysis as independent services beside the current pipeline, comparing both on the same videos, then switching ([decision](docs/DECISIONS.md), [review](docs/tech/PIPELINE-REVIEW-2026-12-05.md), [design](docs/pipeline/DESIGN.md), [plan](PLAN.md)).
+On 5 December the founder approved rebuilding collection and analysis as independent services ([decision](docs/DECISIONS.md), [design](docs/pipeline/DESIGN.md), [plan](PLAN.md)). The new pipeline won the same-video comparison, and since 8 December readers see only its results.
 
-## How work runs (5 December)
+## How work runs
 
-- Claude threads build therecap, under the speed rules in [AGENTS.md](AGENTS.md). The founder asked for this so OpenAI's agents can't make the project slow again.
-- The ProjectManager's Codex lanes TA, TB and TC are retired. Its four scheduled 72-hour Flow 9 checks are paused.
-- CI enforces the rules: `.github/scripts/speed-rules.mjs` checks every pull request, and `pipeline/test/speed-contract.test.ts` keeps the services fast and independent.
+- Claude threads build therecap under the speed rules in [AGENTS.md](AGENTS.md); CI checks them on every pull request.
+- 8 December: the ProjectManager's MVP lane leads the push to MVP.
 
-## Website and current pipeline
+## What readers get (Pipeline v2, since 8 December)
 
-- recap.filternode.dev runs on Cloudflare from main; sign-in uses the Clerk development instance.
-- The current pipeline keeps running unchanged for TechLinked, ShortCircuit and Gamers Nexus: daily discovery from 19:00 UTC, automatic checked takeaways and keywords, owner queue for uncertain items, daily recap at 08:00 Berlin. Its $20 monthly cap with an $18 operating stop still applies. No new features go into it.
-- Catalogue: 600 researched channels across 560 creator records; public creator pages; collection runs only for the pilot channels.
+- recap.filternode.dev runs on Cloudflare as one worker (`therecap-web`), deployed on every push to main. Sign-in uses the Clerk development instance.
+- **Cards:** for each followed YouTube channel, the videos with only the takeaways and keywords that passed the independent check. Each takeaway has its transcript quote and a timestamped link, and the full transcript opens on request. Empty cards say why: "Short · not summarized" or "No takeaway passed the check".
+- **Daily recap:** one recap per reader per local day at the reader's chosen time. It has up to five topics ranked by the reader's interests and lists all updates. History, export and delete work as before. It makes no model call.
+- **Channels:** Discovery follows every YouTube channel a reader follows, including pasted @handle links (21 channels now).
+- Live now: 37 videos, 64 published takeaways and 377 published keywords. The first v2 recap was written on 8 December.
 
-## Pipeline v2 (live beside the current pipeline)
+## Old pipeline: switched off
 
-- Five services run as separate Cloudflare Workers, each with its own queue, schedule, switch and monthly budget (transcripts $0.30, takeaways $1.20, keywords $0.10, checker $0.40; total $2). [Operating guide](pipeline/README.md)
-- **First live run, 5 December:** Discovery read the three pilot feeds and recorded 11 videos from the past week (one Short, skipped). Transcripts sent the other 10 to one Apify run: started 05:05:55 UTC, finished 05:07:06 through Apify's callback, 10 of 10 captioned, **$0.04**. Takeaways (five per video) and keywords (15 per video) followed within seconds, then the independent check.
-- **Version 2, active since 05:45 UTC:** one fact per takeaway plus a short exact phrase that code uses to place the citation (`tk2`); checker `ck3` takes names from nearby segments, the title or the channel and keeps numbers strict, and checks keywords with a cheaper model. On the same 10 videos: **28 of 43 takeaways pass (65%, up from 36%)**, citations are tighter (2.2 segments instead of 3.0), every video has published takeaways, and **122 of 150 keywords pass (81%)**. Six borderline items wait for the owner. The remaining failures are mostly real catches (dropped qualifications, one-source claims stated as fact, scope widened); a few come from the number rule treating "about" and "around" as different.
-- **Same-video comparison (9 videos)** ([details](docs/pipeline/COMPARISON.md)):
+- All of its collection, analysis, recap and social switches are off.
+- On 8 December the old jobs worker and its two queues were deleted.
+- The website's refresh buttons and `/api/collect` are removed.
+- Every AI call goes through OpenRouter; the direct OpenAI route is gone.
+- Its stored data stays: old archive cards and recap history.
+- Email reminders were already off and stay off. No worker sends them now.
+
+## Pipeline v2 services
+
+- Six Cloudflare Workers: Discovery, Transcripts, Takeaways, Keywords, Checker and Recap. Each has its own switch and monthly budget ([operating guide](pipeline/README.md)).
+- Active versions: takeaways `tk2` and checker `ck3`. On the 10 pilot videos, 65% of takeaways and 81% of keywords pass. Borderline items go to Administration → Pipeline v2 review.
+- **Same-video comparison** against the old pipeline ([details](docs/pipeline/COMPARISON.md)):
   - takeaways: 2.56 per video, 74% supported (old: 1.56, 64%);
-  - keywords: 92% supported (old: 68%);
   - cost: $0.036 per video (old: $0.144);
   - time: under 30 minutes (old: about 65 hours).
-  - The new pipeline wins on all four measures, so the website switches when the reader code is ready.
-- **Cost:** $0.88 in total today including both versions and re-checks; steady state is about **$0.035 per video** (transcript $0.004, takeaways $0.022, keywords $0.0015, checks $0.008). From discovery to checked takeaways took about five minutes.
-- **Owner review screen:** Administration → Pipeline v2 review lists the borderline items for the active versions, with the cited transcript lines. Approve publishes an item; Reject withholds it (#104).
-- **Not yet visible to readers.** The new results sit in `pipeline_published_takeaways` and `pipeline_published_keywords`. Reader cards and a new Daily recap service come next (see [PLAN](PLAN.md)).
-- **Live check, 09:29 UTC:**
-  - all three feeds were checked at 09:15 and were healthy;
-  - there have been no new uploads since this morning's 11;
-  - 28 takeaways and 122 keywords are published;
-  - spending so far is $0.88.
+- **Budgets per month:** transcripts $1.00, takeaways $3.40, keywords $0.30, checker $1.20, so $5.90 in total. Discovery and Recap spend nothing.
+- **Actual spend:** December so far is $1.85, from `pipeline_spend`.
+- **Provider caps:** the AI services use the OpenRouter key `therecap-prod`, capped at $5 a month. The Apify account is capped at $5 a month.
 
 ## Known limits
 
-- Database: 373 MB of the free plan's 500 MB; the old per-reader archive is the main user of space.
-- The OpenRouter key for the new services has a one-time $50 limit; the founder is asked to change it to $2 a month ([checklist](docs/v0/MORNING.md)).
-- At about $0.035 per video, the $2 monthly budget covers roughly 30 more videos this month after today's tests; later December videos would wait for January unless the owner raises it ([checklist](docs/v0/MORNING.md)).
-- The labelled test set and the comparison against the current pipeline's output for the same videos are the next work (phase 2).
+- Database: 323 MB of the free plan's 500 MB. Compaction on 8 December freed 53 MB without deleting anything. Most of the rest is the old pipeline's review records. Removing them would need the founder, because it deletes production data.
+- Checker `ck4` (fewer false number failures, predictions stated as facts) comes after MVP.
+- The labelled test set has 10 videos, labelled by an agent.
+- `scripts/flow9-readiness.mjs` still expects the retired jobs worker. It is unused.
