@@ -2,14 +2,22 @@
 
 Short list of things only you can do. The older checklist is in [docs/archive](../archive/MORNING-2026-10-21-to-2026-12-04.md).
 
-## Open
+## Open (all optional)
 
-1. **Set the OpenRouter key to $2 a month.** At openrouter.ai → Settings → Keys, edit the `recap-pipeline-v2` key: credit limit **$2**, reset **monthly**. It is currently a one-time $50 limit. The pipeline's own AI budgets stop at $1.70 a month either way; this makes the provider enforce the cap you approved.
-2. **Move the budget to the new pipeline (recommended: $6 a month).** The new pipeline won the same-video comparison ([summary](../pipeline/COMPARISON.md)), so it will carry the pilot channels' analysis once the website switches. At about $0.036 per video, the three pilot channels cost about $3 to $5 a month. Recommendation: new pipeline **$6 a month**; the old pipeline's $18 stop drops as its workers are retired, so the total stays well under $20. Reply "budget 6" (or another number).
-3. **Optional: cap the old pipeline's OpenRouter key too.** If you want the provider to enforce the current pipeline's $18 operating stop as well, set that key's limit to $18 a month.
-4. **Optional: rotate two old local secrets.** During the 5 December session, two values stored in `.local/` on your computer (the old worker shared secret and the Resend webhook secret) were displayed in the assistant's session output. They were not sent anywhere else. Rotating them is low priority.
+1. **Delete two OpenRouter keys that nothing uses any more.** At openrouter.ai → Settings → Keys:
+   - `recap-pipeline-v2`: the new services now use `therecap-prod`, which has a $5 monthly limit.
+   - The old pipeline's key: it was removed from the website on 8 December.
+
+   Leaving them is low risk, but deleting them means neither can be spent.
+2. **Old review records in the database (no action recommended yet).** The database holds 323 MB of the free plan's 500 MB. Most of it is the old pipeline's review records. The new pipeline adds little, so there is no need to delete them now. If space gets tight, reply "delete old reviews". The old cards and recap history readers can see would stay.
+3. **Rotate two old local secrets (low priority).** During the 5 December session, two values stored in `.local/` on your computer were displayed in the assistant's session output: the old worker shared secret and the Resend webhook secret. They were not sent anywhere else.
 
 ## Done
 
 - Approved decisions 1 to 5 on 5 December.
-- Provided the Apify token and OpenRouter key for the new services. The Apify account already has a $5 monthly limit.
+- Provided the Apify token and OpenRouter key for the new services. The Apify account has a $5 monthly limit.
+- 8 December: the monthly cap and budget questions are settled.
+  - The new services use their own OpenRouter key, `therecap-prod`, which has a $5 monthly limit.
+  - Their budgets total $5.90 a month.
+  - The old pipeline is off, so total spending stays well inside your $20.
+  - No reply needed.
