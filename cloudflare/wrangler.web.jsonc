@@ -91,14 +91,5 @@
   },
   "triggers": {
     "crons": []
-  },
-  "queues": {
-    "producers": [
-      {
-        "binding": "JOBS",
-        "queue": "therecap-jobs"
-      }
-    ],
-    "consumers": []
   }
 }

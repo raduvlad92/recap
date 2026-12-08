@@ -18,21 +18,10 @@ on:
       - 'tsconfig.json'
       - 'vite*.ts'
       - '.github/workflows/cloudflare-duplicate.yml'
-  # Every push to main runs: a merge during a release can make that release
-  # stop at its head check, and the next run must then ship the newer main.
+  # Every push to main runs, so each merge ships on its own.
   push:
     branches: [main]
   workflow_dispatch:
-    inputs:
-      prepare_handover_artifact:
-        description: 'Prepare an active handover artifact with deployment skipped'
-        required: false
-        default: false
-        type: boolean
-      checkpoint_id:
-        description: 'Existing normal-release checkpoint to resume (same checked main commit)'
-        required: false
-        type: string
 permissions:
   contents: read
 concurrency:
@@ -91,13 +80,6 @@ jobs:
         with:
           node-version: '22'
           cache: npm
-      - name: Validate artifact-only handover preparation
-        if: github.event_name == 'workflow_dispatch' && inputs.prepare_handover_artifact
-        env:
-          PREPARATION_CHECKPOINT_ID: ${{ inputs.checkpoint_id }}
-        run: |
-          test "$GITHUB_REF" = refs/heads/main
-          test -z "$PREPARATION_CHECKPOINT_ID"
       - name: Enable disposable PostgreSQL 17 checks
         run: |
           if [ ! -x /usr/lib/postgresql/17/bin/initdb ]; then
@@ -137,128 +119,33 @@ jobs:
         run: node --test tests/provider-quality-migration-plan.node.mjs
       - run: npm run check:cloudflare
         env:
-          HOSTING_BUILD_MODE: ${{ github.event_name != 'pull_request' && (vars.HOSTING_TARGET == 'cloudflare' || (github.event_name == 'workflow_dispatch' && inputs.prepare_handover_artifact)) && 'active' || 'shadow' }}
+          HOSTING_BUILD_MODE: ${{ github.event_name != 'pull_request' && vars.HOSTING_TARGET == 'cloudflare' && 'active' || 'shadow' }}
           CLOUDFLARE_CLERK_PUBLISHABLE_KEY: ${{ vars.CLOUDFLARE_CLERK_PUBLISHABLE_KEY }}
           VITE_CLERK_PUBLISHABLE_KEY: ${{ vars.CLOUDFLARE_CLERK_PUBLISHABLE_KEY }}
           VITE_SUPABASE_URL: ${{ vars.CLOUDFLARE_SUPABASE_URL }}
           VITE_SUPABASE_PUBLISHABLE_KEY: ${{ vars.CLOUDFLARE_SUPABASE_PUBLISHABLE_KEY }}
+      # The deploy job ships exactly these files.
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        if: github.ref == 'refs/heads/main' || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository)
+        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
         with:
           name: therecap-cloudflare-${{ github.sha }}
           include-hidden-files: true
-          retention-days: ${{ github.event_name == 'pull_request' && 7 || 30 }}
+          retention-days: 7
           path: |
             dist-cloudflare/**
             .local/cloudflare-build/release.json
             .local/cloudflare-build/web.json
-            .local/cloudflare-build/jobs.json
-            .local/cloudflare-build/source.json
             .local/cloudflare-build/web/**
-            .local/cloudflare-build/jobs/**
-            .local/cloudflare-build/source-worker/**
-            .local/cloudflare-build/source-container/**
-  prepare-active:
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main' && vars.HOSTING_TARGET == 'paused' && needs.verify.outputs.runtime_changed == 'true'
-    needs: verify
+  deploy:
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main' && needs.verify.outputs.runtime_changed == 'true'
+    needs: [verify, reader-and-review-browser]
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
       contents: read
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
-        with:
-          node-version: '22'
-          cache: npm
-      - run: npm ci --no-fund --no-audit
-      - name: Prepare isolated active handover artifact
-        run: npm run check:cloudflare
-        env:
-          HOSTING_BUILD_MODE: active
-          CLOUDFLARE_CLERK_PUBLISHABLE_KEY: ${{ vars.CLOUDFLARE_CLERK_PUBLISHABLE_KEY }}
-          VITE_CLERK_PUBLISHABLE_KEY: ${{ vars.CLOUDFLARE_CLERK_PUBLISHABLE_KEY }}
-          VITE_SUPABASE_URL: ${{ vars.CLOUDFLARE_SUPABASE_URL }}
-          VITE_SUPABASE_PUBLISHABLE_KEY: ${{ vars.CLOUDFLARE_SUPABASE_PUBLISHABLE_KEY }}
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: therecap-cloudflare-active-${{ github.sha }}
-          include-hidden-files: true
-          retention-days: 30
-          path: |
-            dist-cloudflare/**
-            .local/cloudflare-build/release.json
-            .local/cloudflare-build/web.json
-            .local/cloudflare-build/jobs.json
-            .local/cloudflare-build/source.json
-            .local/cloudflare-build/web/**
-            .local/cloudflare-build/jobs/**
-            .local/cloudflare-build/source-worker/**
-            .local/cloudflare-build/source-container/**
-  artifact-integrity:
-    if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository
-    needs: verify
-    runs-on: ubuntu-latest
-    timeout-minutes: 5
-    permissions:
-      contents: read
       actions: read
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
-        with:
-          node-version: '22'
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          name: therecap-cloudflare-${{ github.sha }}
-          path: .
-      - name: Verify the exact artifact on a separate runner
-        run: |
-          node --input-type=module <<'JS'
-          import { checkedArtifact } from './scripts/cloudflare-release-platform.mjs';
-          const artifact = checkedArtifact(process.cwd());
-          if (artifact.release !== process.env.GITHUB_SHA || artifact.mode !== 'shadow') throw new Error('PR artifact identity changed');
-          console.log('Checked Worker/configuration/source/assets survived upload/download unchanged; no deployment.');
-          JS
-  checkpoint-storage:
-    if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository
-    needs: verify
-    runs-on: ubuntu-latest
-    timeout-minutes: 5
-    permissions:
-      contents: read
-      checks: write
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
-        with:
-          node-version: '22'
-      - name: Verify isolated remote checkpoint storage
-        env:
-          GITHUB_TOKEN: ${{ github.token }}
-          CHECKPOINT_SHA: ${{ github.event.pull_request.head.sha }}
-        run: |
-          node --input-type=module <<'JS'
-          import { ReleaseGitHub } from './scripts/cloudflare-release-github.mjs';
-          import { probeHandoverJournal } from './scripts/cloudflare-handover-github.mjs';
-          const github = new ReleaseGitHub({ token: process.env.GITHUB_TOKEN, runId: process.env.GITHUB_RUN_ID });
-          await github.probeCheckpoint(process.env.CHECKPOINT_SHA);
-          await probeHandoverJournal(github,process.env.CHECKPOINT_SHA);
-          console.log('Release and handover checkpoint write/read/update verified; no runtime credentials, executable handover plan or processing.');
-          JS
-  deploy:
-    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main' && !(github.event_name == 'workflow_dispatch' && inputs.prepare_handover_artifact) && needs.verify.outputs.runtime_changed == 'true'
-    needs: [verify, reader-and-review-browser]
-    runs-on: ubuntu-latest
-    timeout-minutes: 30
-    permissions:
-      contents: read
-      actions: read
-      checks: write
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          fetch-depth: 0
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: '22'
@@ -268,26 +155,8 @@ jobs:
         with:
           name: therecap-cloudflare-${{ github.sha }}
           path: .
-      - name: Deploy the exact checked artifact
+      - name: Deploy the tested website worker
         env:
-          GITHUB_TOKEN: ${{ github.token }}
-          HOSTING_TARGET: ${{ vars.HOSTING_TARGET }}
-          RELEASE_CHECKPOINT_ID: ${{ inputs.checkpoint_id }}
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
-          SUPABASE_SECRET_KEY: ${{ secrets.CLOUDFLARE_HOSTING_DATABASE_KEY }}
-          CLOUDFLARE_MIGRATION_READ_TOKEN: ${{ secrets.CLOUDFLARE_MIGRATION_READ_TOKEN }}
-        run: npm run deploy:cloudflare:main
-      - name: Alert if deployment failed
-        if: failure()
-        env:
-          SUPABASE_SECRET_KEY: ${{ secrets.CLOUDFLARE_HOSTING_DATABASE_KEY }}
-        run: node scripts/report-cloudflare-release-failure.mjs
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        if: always()
-        with:
-          name: therecap-release-diagnostics-${{ github.run_id }}-${{ github.run_attempt }}
-          include-hidden-files: true
-          if-no-files-found: ignore
-          retention-days: 30
-          path: .local/cloudflare-release/checkpoint.json
+        run: npm run deploy:web
