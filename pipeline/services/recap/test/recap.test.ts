@@ -37,6 +37,7 @@ function store(overrides: Partial<RecapStore> = {}, data: { videos?: VideoRow[];
     takeaways: async ids => (data.takeaways ?? []).filter(t => ids.includes(t.video_id)),
     keywords: async ids => ids.includes('aaaaaaaaaaa') ? [{ video_id: 'aaaaaaaaaaa', name: 'NVIDIA AI', relevance: 0.9 }] : [],
     transcripts: async ids => ids.map(id => ({ video_id: id, status: id === 'ddddddddddd' ? 'no_captions' : 'ready', text_sha256: 'a'.repeat(64) })),
+    postsWithoutDrafts: async () => [],
     verdicts: async ids => ids.includes('iiiiiiiiiii') ? [{ video_id: 'iiiiiiiiiii', verdict: 'fail', owner_decision: null }] : [],
     generation: async () => null,
     insert: async row => { inserted.push(row); return true; },
@@ -178,4 +179,19 @@ it('uses the original social permalink and does not repeat a post in a late reca
   const next = store(input, { videos: [published], takeaways: [takeaway(1, id, 1, 'The exhibit opens Friday.')], included: [url] });
   await runRecap({ store: next.s, now: () => new Date('2026-12-09T07:03:00Z') });
   expect(next.inserted[0]?.snapshot.allUpdates).toEqual([]);
+});
+
+
+it('lists a social post with no drafted takeaway without leaving the recap awaiting review', async () => {
+  const id = 'instagram:caption';
+  const readerWithPost = { ...reader, sources: [{ id: 'ig', platform: 'Instagram', name: 'Studio', url: 'https://instagram.com/studio/' }], followed: ['ig'] };
+  const { s, inserted } = store({
+    readers: async () => [readerWithPost],
+    channels: async () => [{ channel_id: 'instagram:studio', title: 'Studio', last_checked_at: '2026-12-08T06:45:00Z', last_check_status: 'ok' }],
+    postsWithoutDrafts: async () => [id],
+  }, { videos: [{ ...video(id, 'instagram:studio', 'Exhibit', '2026-12-07T17:00:00Z'), url: 'https://www.instagram.com/p/caption/' }] });
+  await runRecap({ store: s, now: () => new Date('2026-12-08T07:03:00Z') });
+  expect(inserted[0]).toMatchObject({ status: 'partial', published_at: '2026-12-08T07:03:00.000Z', snapshot: {
+    coverage: { pendingReviewUpdates: 0 }, allUpdates: [{ state: 'available' }],
+  } });
 });

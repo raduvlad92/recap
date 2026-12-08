@@ -38,6 +38,7 @@ export interface RecapStore {
   takeaways(videoIds: string[]): Promise<TakeawayRow[]>;
   keywords(videoIds: string[]): Promise<KeywordRow[]>;
   transcripts(videoIds: string[]): Promise<TranscriptRow[]>;
+  postsWithoutDrafts(videoIds: string[]): Promise<string[]>;
   /** Checker verdicts on the videos' takeaways (active checker version). */
   verdicts(videoIds: string[]): Promise<VerdictRow[]>;
   generation(readerId: string): Promise<string | null>;
@@ -106,9 +107,12 @@ export async function buildVideos(store: RecapStore, readerId: string, channels:
   const rows = (await store.videos([...byChannel.keys()], after, cycle.cutoffAt)).filter(video => video.is_short !== true);
   if (!rows.length) return [];
   const ids = rows.map(video => video.video_id);
-  const [takeaways, keywords, transcripts, verdicts, includedUrls] = await Promise.all([
+  const posts = ids.filter(id => SOCIAL_POST_ID.test(id));
+  const [takeaways, keywords, transcripts, verdicts, includedUrls, noDrafts] = await Promise.all([
     store.takeaways(ids), store.keywords(ids), store.transcripts(ids), store.verdicts(ids), store.includedUrls(readerId, cycle.localDate),
+    posts.length ? store.postsWithoutDrafts(posts) : [],
   ]);
+  const empty = new Set(noDrafts);
   const alreadyIncluded = (row: VideoRow) => includedUrls.some(url => url === row.url || (!SOCIAL_POST_ID.test(row.video_id) && url.includes(row.video_id)));
   const videos: RecapVideo[] = [];
   for (const row of rows) {
@@ -124,7 +128,7 @@ export async function buildVideos(store: RecapStore, readerId: string, channels:
       url: row.url, publishedAt: new Date(row.published_at).toISOString(), late: !inPeriod,
       content: transcript?.status === 'ready' ? 'ready' : transcript && ['no_captions', 'unavailable', 'failed'].includes(transcript.status) ? 'missing' : 'pending',
       textSha256: transcript?.text_sha256 ?? null,
-      checked: checkState(verdicts.filter(v => v.video_id === row.video_id)),
+      checked: empty.has(row.video_id) ? 'done' : checkState(verdicts.filter(v => v.video_id === row.video_id)),
       takeaways: own.map(t => ({ id: Number(t.id), version: t.version, position: t.position, text: t.text, quote: t.quote, startSeconds: t.start_seconds === null ? null : Number(t.start_seconds) })),
       keywords: keywords.filter(k => k.video_id === row.video_id).sort((a, b) => Number(b.relevance ?? 0) - Number(a.relevance ?? 0)).map(k => k.name),
     });

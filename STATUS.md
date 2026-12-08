@@ -16,7 +16,7 @@ On 5 December the founder approved rebuilding collection and analysis as indepen
 - recap.filternode.dev runs on Cloudflare as one worker (`therecap-web`), deployed on every push to main. Sign-in uses the Clerk development instance.
 - **Cards:** for each followed YouTube channel, the videos with only the takeaways and keywords that passed the independent check. Each takeaway has its transcript quote and a timestamped link, and the full transcript opens on request. Empty cards say why: "Short · not summarized" or "No takeaway passed the check".
 - **Daily recap:** one recap per reader per local day at the reader's chosen time. It has up to five topics ranked by the reader's interests and lists all updates. History, export and delete work as before. It makes no model call.
-- **Channels:** Discovery follows every YouTube channel a reader follows, including pasted @handle links (21 channels now).
+- **Channels:** Discovery follows every YouTube channel a reader follows, including pasted @handle links (21 channels now). Discovery also checks up to eight followed Instagram accounts and eight LinkedIn profiles or company pages per day, with checked findings from public post text in cards and recaps.
 - Live now: 34 analysed videos, every one with published takeaways (95 in all) and keywords (381). The first v2 recap was written on 8 December.
 
 ## Old pipeline: switched off
@@ -37,7 +37,7 @@ On 5 December the founder approved rebuilding collection and analysis as indepen
   - takeaways: 2.56 per video, 74% supported (old: 1.56, 64%);
   - cost: $0.036 per video (old: $0.144);
   - time: under 30 minutes (old: about 65 hours).
-- **Budgets per month:** transcripts $1.00, takeaways $3.40, keywords $0.30, checker $1.20, so $5.90 in total. Discovery and Recap spend nothing.
+- **Budgets per month:** transcripts $1.00, takeaways $3.40, keywords $0.30, checker $1.20, and social Discovery $2.50, so $8.40 in total. YouTube Discovery and Recap spend nothing.
 - **Actual spend:** December so far is $2.27, from `pipeline_spend` (checker $0.95 of its $1.20, including the one-off `ck4` re-check at $0.35). At about 4 new videos a day the run rate is about $0.16 a day, so the checker reaches its budget around 17 December.
 - **Provider caps:** the AI services use the OpenRouter key `therecap-prod`, capped at $5 a month. The Apify account is capped at $5 a month.
 

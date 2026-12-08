@@ -134,8 +134,9 @@ export function composeRecap(input: RecapInput): { status: RecapStatus; snapshot
   const more = withFindings.length - included.size;
   const nonePassed = input.videos.filter(video => !video.takeaways.length && video.checked === 'done' && video.content !== 'missing').length;
   const checked = input.sources.filter(source => source.state === 'checked').length;
+  const completedPosts = !pending && input.videos.some(video => SOCIAL_POST_ID.test(video.videoId) && video.checked === 'done');
   const status: RecapStatus = topics.length ? (pending || missing ? 'partial' : 'ready')
-    : input.videos.length === 0 ? 'quiet' : 'awaiting_review';
+    : input.videos.length === 0 ? 'quiet' : completedPosts ? 'partial' : 'awaiting_review';
 
   const notice: string[] = [];
   if (topics.length) notice.push('Each takeaway passed an independent check against its source text. Open a source to see the quote.');

@@ -9,7 +9,7 @@
 
 ## Now
 
-- **Instagram and LinkedIn public posts (founder’s direct Codex thread).** Collect from followed profiles and company pages through the existing Apify account. Validate author, date and permalink, then send post text through the existing takeaways, keywords and checker. Show verified quotes on cards and in daily recaps. Start with a capped live run per platform before enabling recurring collection.
+- Nothing in progress.
 
 ## Next
 
@@ -29,6 +29,7 @@
 
 ## Done
 
+- **8 December, public Instagram and LinkedIn posts.** Discovery checks followed profiles daily within its budget. Cards and recaps use checked findings with quotes and original post links (#122, #123).
 - **8 December, readers on Pipeline v2.**
   - Cards and the Daily recap service read the new published items, and the switch is on (#110).
   - Discovery follows readers' YouTube channels (#111), including pasted @handle links (#114).
