@@ -36,8 +36,8 @@ describe('Cloudflare web worker', () => {
 
   it.each([200, 400, 500])('passes a handler HTTP %s response through unchanged', async status => {
     vi.spyOn(security, 'authenticateProviderSubject').mockResolvedValue('fixture-reader');
-    vi.spyOn(handlers, 'collect').mockResolvedValue(Response.json({ fixture: true }, { status }));
-    const response = await handleWeb(new Request(origin + '/api/collect', { method: 'POST' }), bindings());
+    vi.spyOn(handlers, 'source-metadata').mockResolvedValue(Response.json({ fixture: true }, { status }));
+    const response = await handleWeb(new Request(origin + '/api/source-metadata', { method: 'POST' }), bindings());
     expect(response.status).toBe(status);
     expect(await response.json()).toEqual({ fixture: true });
   });
@@ -96,11 +96,11 @@ describe('Cloudflare web worker', () => {
 
   it('applies the per-route rate limit before sign-in or the handler', async () => {
     const auth = vi.spyOn(security, 'authenticateProviderSubject');
-    const handler = vi.spyOn(handlers, 'collect');
+    const handler = vi.spyOn(handlers, 'source-metadata');
     const limit = vi.fn(async () => ({ success: false }));
-    const response = await handleWeb(new Request(origin + '/api/collect', { method: 'POST', headers: { 'cf-connecting-ip': '192.0.2.1' } }), bindings({ LIMIT_COLLECT: { limit } }));
+    const response = await handleWeb(new Request(origin + '/api/source-metadata', { method: 'POST', headers: { 'cf-connecting-ip': '192.0.2.1' } }), bindings({ LIMIT_SOURCE_METADATA: { limit } }));
     expect(response.status).toBe(429);
-    expect(limit).toHaveBeenCalledWith({ key: expect.stringMatching(/^collect:recap\.filternode\.dev:192\.0\.2\.1:\d+$/) });
+    expect(limit).toHaveBeenCalledWith({ key: expect.stringMatching(/^source-metadata:recap\.filternode\.dev:192\.0\.2\.1:\d+$/) });
     expect(auth).not.toHaveBeenCalled();
     expect(handler).not.toHaveBeenCalled();
   });
@@ -125,7 +125,7 @@ describe('Cloudflare web worker', () => {
   });
 
   it('maps all 16 HTTP handlers and keeps catalogue priority over SPA navigation', () => {
-    expect(Object.keys(handlers)).toHaveLength(16);
+    expect(Object.keys(handlers)).toHaveLength(15);
     for (const name of Object.keys(handlers).filter(name => name !== 'catalogue')) expect(routeName('/api/' + name)).toBe(name);
     expect(routeName('/creators/example/')).toBe('catalogue'); expect(routeName('/sitemap.xml')).toBe('catalogue');
   });
