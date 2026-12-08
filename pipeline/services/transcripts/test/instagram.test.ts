@@ -1,22 +1,34 @@
 import { describe, expect, it, vi } from 'vitest';
 import { mediaInput, mediaSegments } from '../../../shared/instagram-extraction';
 import type { InstagramAsset } from '../../../shared/instagram-media';
+import { groupInstagramMedia } from '../src/instagram';
 import { postEvidenceRule } from '../../../shared/post-prompts';
 
 const video = { type: 'video', url: 'https://video.cdninstagram.com/example.mp4', durationSeconds: 30 } as const;
 const image = { type: 'image', url: 'https://photo.cdninstagram.com/example.jpg' } as const;
 
 describe('Instagram media evidence', () => {
-  it('sends an MP4 and an image as actual ordered media, following no redirects', async () => {
+  it('sends an MP4 and an image as actual ordered media, without following redirects', async () => {
     const fetcher = vi.fn<typeof fetch>().mockResolvedValueOnce(new Response('mp4', { headers: { 'content-type': 'video/mp4' } }))
       .mockResolvedValueOnce(new Response('jpg', { headers: { 'content-type': 'image/jpeg' } }));
     await expect(mediaInput([video, image], fetcher)).resolves.toEqual([
       { type: 'text', text: 'Attachment 1 (video)' }, { type: 'video_url', video_url: { url: 'data:video/mp4;base64,bXA0' } },
       { type: 'text', text: 'Attachment 2 (image)' }, { type: 'image_url', image_url: { url: 'data:image/jpeg;base64,anBn' } },
     ]);
-    expect(fetcher).toHaveBeenNthCalledWith(1, video.url, expect.objectContaining({ redirect: 'error' }));
+    expect(fetcher).toHaveBeenNthCalledWith(1, video.url, expect.objectContaining({ redirect: 'manual' }));
     await expect(mediaInput([{ ...video, url: 'https://cdninstagram.com.example.org/video.mp4' }], fetcher)).rejects.toThrow('Unrecognized');
     expect(fetcher).toHaveBeenCalledTimes(2);
+  });
+
+  it('rejects a CDN redirect and groups slides without changing their order', async () => {
+    const redirect = vi.fn<typeof fetch>().mockResolvedValue(new Response(null, { status: 302, headers: { location: 'https://other.example/file' } }));
+    await expect(mediaInput([video], redirect)).rejects.toThrow('HTTP 302');
+    expect(redirect).toHaveBeenCalledTimes(1);
+    expect(groupInstagramMedia([image, image, image, image, image, video, image])).toEqual([
+      [image, image, image, image], [image], [video], [image],
+    ]);
+    expect(mediaSegments({ items: [{ index: 1, inspected: true, evidence: [{ kind: 'visual', seconds: 0, text: 'A power cable.' }] }] }, [image], 12, 15)[0]?.text)
+      .toBe('Slide 13, Visual observation: A power cable.');
   });
 
   it('distinguishes spoken words, on-screen text and observations and requires every slide', () => {

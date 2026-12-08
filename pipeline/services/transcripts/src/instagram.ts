@@ -1,12 +1,24 @@
 import { eq, inList, type Db } from '../../../shared/db';
 import type { MediaExtractor } from '../../../shared/instagram-extraction';
-import type { InstagramMedia } from '../../../shared/instagram-media';
+import { MAX_INSTAGRAM_ASSETS, type InstagramAsset, type InstagramMedia } from '../../../shared/instagram-media';
 import { backoffMs, log, nextMonthStartIso } from '../../../shared/log';
 import { joinedText, sha256Hex } from '../../../shared/segments';
 import type { ServiceRow } from '../../../shared/service';
+import type { Segment } from '../../../shared/types';
 import type { TranscriptsStore } from './transcripts';
 
 interface PostRow { video_id: string; instagram_media: InstagramMedia }
+
+/** Inline limits apply to one request. Keep photos in order and send each video whole. */
+export function groupInstagramMedia(assets: InstagramAsset[]): InstagramAsset[][] {
+  const groups: InstagramAsset[][] = [];
+  for (const asset of assets) {
+    const group = groups.at(-1);
+    if (asset.type === 'image' && group?.[0]?.type === 'image' && group.length < 4) group.push(asset);
+    else groups.push([asset]);
+  }
+  return groups;
+}
 
 export async function prepareInstagram(db: Db, store: TranscriptsStore, extractor: MediaExtractor, ids: string[], service: ServiceRow, now: Date): Promise<string[]> {
   if (!ids.length) return [];
@@ -25,30 +37,43 @@ export async function prepareInstagram(db: Db, store: TranscriptsStore, extracto
     if (!(await store.claim([videoId], now)).length) continue;
     const attempts = (states.find(row => row.video_id === videoId)?.attempts ?? 0) + 1;
     const assets = post.instagram_media.assets;
-    // Provider's listed rates, with room for unknown video duration and maximum output.
-    const estimate = 0.006 + assets.reduce((usd, asset) => usd + (asset.type === 'video'
-      ? Math.max(asset.durationSeconds ?? 180, 30) * 0.00006 : 0.0004), 0);
+    const groups = groupInstagramMedia(assets).map(group => ({ assets: group,
+      // Allow for unknown duration and maximum output on each request.
+      estimate: 0.006 + group.reduce((usd, asset) => usd + (asset.type === 'video'
+        ? Math.max(asset.durationSeconds ?? 180, 30) * 0.00006 : 0.0004), 0),
+    }));
+    const estimate = groups.reduce((usd, group) => usd + group.estimate, 0);
     const updated_at = now.toISOString();
     const save = async (patch: Record<string, unknown>) => {
       const filters = `${eq('video_id', videoId)}&status=eq.requested&${eq('requested_at', updated_at)}`;
       return db.update<{ video_id: string }>('pipeline_transcripts', filters, { ...patch, updated_at });
     };
-    const spend = (ref: string, cost: number | null) => store.recordSpend({
-      service: 'transcripts', provider: 'openrouter', ref, usd: cost ?? estimate, estimated: cost === null,
-    });
+    if (!assets.length || assets.length > MAX_INSTAGRAM_ASSETS) {
+      await save({ status: 'failed', error: 'Instagram attachment inventory is incomplete', next_attempt_at: null });
+      continue;
+    }
     if (!(await store.budget(service, estimate)).allowed) {
       await save({ status: 'failed', error: 'Monthly media budget reached', next_attempt_at: nextMonthStartIso(now) });
       continue;
     }
-    const result = await extractor.extract(assets).catch(() => ({ ok: false, reason: 'Media extractor is unavailable' } as const));
-    if ('ref' in result && result.ref) await spend(result.ref, result.cost ?? null);
-    if (!result.ok) {
-      await save({ status: 'failed', error: result.reason, next_attempt_at: 'budgetStop' in result && result.budgetStop ? nextMonthStartIso(now)
-        : attempts < 4 ? new Date(now.getTime() + backoffMs(attempts)).toISOString() : null });
-      log('transcripts', 'instagram_media_failed', { videoId, reason: result.reason });
-      continue;
+    const segments: Segment[] = [];
+    let offset = 0;
+    for (const group of groups) {
+      const result = await extractor.extract(group.assets, offset, assets.length)
+        .catch(() => ({ ok: false, reason: 'Media extractor is unavailable' } as const));
+      if ('ref' in result && result.ref) await store.recordSpend({
+        service: 'transcripts', provider: 'openrouter', ref: result.ref, usd: result.cost ?? group.estimate, estimated: result.cost == null,
+      });
+      if (!result.ok) {
+        await save({ status: 'failed', error: result.reason, next_attempt_at: 'budgetStop' in result && result.budgetStop ? nextMonthStartIso(now)
+          : attempts < 4 ? new Date(now.getTime() + backoffMs(attempts)).toISOString() : null });
+        log('transcripts', 'instagram_media_failed', { videoId, reason: result.reason });
+        break;
+      }
+      for (const segment of result.segments) segments.push({ ...segment, i: segments.length + 1 });
+      offset += group.assets.length;
     }
-    const { segments } = result;
+    if (offset !== assets.length || !segments.length) continue;
     const text = joinedText(segments);
     const duration = post.instagram_media.kind === 'video' ? assets[0]?.durationSeconds : undefined;
     const saved = await save({
