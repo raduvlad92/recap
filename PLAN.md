@@ -9,7 +9,7 @@
 
 ## Now
 
-- **Founder’s Instagram thread (Codex).** Verify reels, carousels and photos, then replay affected historical posts.
+- Nothing in progress.
 
 ## Next
 
@@ -29,7 +29,7 @@
 
 ## Done
 
-- **Instagram media analysis (Codex, founder’s Instagram thread).** Discovery captures media and revisits retained posts. The checked pipeline uses speech, visible text, and visual evidence.
+- **8 December, Instagram media analysis (founder’s Instagram thread).** Verified reels, carousels and photos and replayed all 25 archive posts and one failed reel ([results](docs/evidence/2026-12-08-instagram-replay.md)). Oversized reels are processed in full (#128).
 
 - **8 December, public Instagram and LinkedIn posts.** Discovery checks followed profiles daily within its budget. Cards and recaps use checked findings with quotes and original post links (#122, #123).
 - **8 December, readers on Pipeline v2.**
