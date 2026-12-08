@@ -9,7 +9,7 @@
 
 ## Now
 
-- Nothing in progress.
+- **Instagram and LinkedIn public posts (founder’s direct Codex thread).** Collect from followed profiles and company pages through the existing Apify account. Validate author, date and permalink, then send post text through the existing takeaways, keywords and checker. Show verified quotes on cards and in daily recaps. Start with a capped live run per platform before enabling recurring collection.
 
 ## Next
 

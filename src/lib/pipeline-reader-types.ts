@@ -11,6 +11,7 @@ export interface PipelineReaderVideo {
   publishedAt: string;
   isShort: boolean;
   duration?: string;
+  postText?: string;
   transcript: 'ready' | 'pending' | 'missing' | 'short';
   takeawayState: PipelineAnalysisState;
   keywordState: PipelineAnalysisState;

@@ -49,3 +49,9 @@ update pipeline_services set settings = settings || '{"followReaders": true, "ma
 -- This month's spend per service.
 select service, sum(usd) from pipeline_spend where created_at >= date_trunc('month', now()) group by service;
 ```
+
+### Instagram and LinkedIn posts
+
+Discovery reads public Instagram captions and LinkedIn post text through the existing Apify account. The internal `SocialApify` binding uses the Transcripts worker's credential. Deploy Transcripts once before deploying Discovery with that binding. Posts use the same checked takeaways and keywords as YouTube. Citations link to the original post. No media or comments enter analysis.
+
+Set `pipeline_services.discovery.settings.socialEnabled` to run a daily check per platform, within Discovery's monthly budget. `socialMaxChannels` controls the number checked per platform each day (default 2, maximum 10). The least recently checked profiles go first. `socialChannels` can include explicit public profile IDs, such as `instagram:example`, `linkedin:in:example` or `linkedin:company:example`. Set `socialFollowReaders` to `false` for a configured pilot only. Each check requests up to three posts per profile over a rolling 48-hour window, with seven days on the first check. An empty response stays partial, because the provider may have hit a visibility limit.

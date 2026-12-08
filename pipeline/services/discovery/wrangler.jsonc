@@ -9,5 +9,6 @@
   "triggers": { "crons": ["*/15 * * * *"] },
   "vars": { "SUPABASE_URL": "https://zlfdqzabsfndifxiqguo.supabase.co" },
   "queues": { "producers": [{ "binding": "TRANSCRIPTS_QUEUE", "queue": "pipeline-transcripts" }] },
+  "services": [{ "binding": "SOCIAL_APIFY", "service": "recap-pipeline-transcripts", "entrypoint": "SocialApify" }],
   "observability": { "enabled": true }
 }

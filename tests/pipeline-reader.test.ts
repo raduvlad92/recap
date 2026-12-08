@@ -56,3 +56,20 @@ describe('followed handle links', () => {
     expect([...map.entries()]).toEqual([[id, 's1']]);
   });
 });
+
+it('keeps saved post IDs while adding checked post text and untimed findings', () => {
+  const url = 'https://www.instagram.com/reel/abc_123/';
+  const discovery = video('instagram:abc_123', {
+    channelId: 'instagram:studio', sourceId: 'ig', url, postText: 'The exhibit opens Friday.',
+    takeaways: [{ text: 'The exhibit opens Friday.', quote: 'The exhibit opens Friday.', startSeconds: null }],
+  });
+  const old = { ...archived('aaaaaaaaaaa'), sourceId: 'ig', url: 'https://instagram.com/p/abc_123/?igsh=1', format: 'post' as const };
+  const [matched] = mergePipelineVideos([old], [discovery]);
+  expect(matched).toMatchObject({ id: old.id, content: discovery.postText, format: 'post' });
+  expect(getVideoHighlights(matched!)).toEqual([{ text: 'The exhibit opens Friday.', quote: 'The exhibit opens Friday.' }]);
+  expect(mergePipelineVideos([], [discovery])[0]).toMatchObject({ format: 'post', content: discovery.postText, url });
+  expect([...followedChannels([
+    { id: 'ig', platform: 'Instagram', url: 'https://www.instagram.com/studio/' },
+    { id: 'li', platform: 'LinkedIn', url: 'https://www.linkedin.com/company/studio' },
+  ], ['ig'])]).toEqual([['instagram:studio', 'ig']]);
+});

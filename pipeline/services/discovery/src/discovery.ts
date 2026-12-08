@@ -1,6 +1,7 @@
 import type { Fetcher } from '../../../shared/db';
 import { errorMessage, log, mapLimit } from '../../../shared/log';
 import { numberSetting, type ServiceRow } from '../../../shared/service';
+import { youtubeSourceChannel } from '../../../shared/source-ids';
 import type { PipelineMessage } from '../../../shared/types';
 import { parseYouTubeFeed, sameChannel, type FeedEntry } from './feed';
 
@@ -25,9 +26,6 @@ export interface DiscoveryStore {
   setEnabled(channelIds: string[], enabled: boolean): Promise<void>;
 }
 
-const CHANNEL_URL = /^https:\/\/(?:www\.|m\.)?youtube\.com\/channel\/(UC[A-Za-z0-9_-]{22})(?:[/?#]|$)/;
-const CHANNEL_ID = /^UC[A-Za-z0-9_-]{22}$/;
-
 /** YouTube channels that at least one reader follows, most-followed first. */
 export function followedChannelIds(readers: Array<{ sources: unknown; followed: unknown }>): string[] {
   const counts = new Map<string, number>();
@@ -37,8 +35,7 @@ export function followedChannelIds(readers: Array<{ sources: unknown; followed: 
     for (const source of Array.isArray(reader.sources) ? reader.sources : []) {
       if (!source || typeof source !== 'object' || !followed.has(source.id) || source.platform !== 'YouTube') continue;
       // A pasted handle link (/@name) carries the channel ID the website resolved for it.
-      const id = (typeof source.url === 'string' ? CHANNEL_URL.exec(source.url.trim())?.[1] : undefined)
-        ?? (typeof source.youtubeChannelId === 'string' && CHANNEL_ID.test(source.youtubeChannelId) ? source.youtubeChannelId : undefined);
+      const id = youtubeSourceChannel(source);
       if (id) mine.add(id);
     }
     for (const id of mine) counts.set(id, (counts.get(id) ?? 0) + 1);

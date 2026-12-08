@@ -1,6 +1,7 @@
 /** Builds one reader's daily recap snapshot from published Pipeline v2 items.
  * No model call: takeaways are copied exactly as the checker published them.
  * The snapshot shape is the website's DailyBriefingSnapshot (src/lib/daily-briefing-types.ts). */
+import { SOCIAL_POST_ID } from '../../../shared/source-ids';
 import type { Cycle } from './cycle';
 
 export interface RecapSettings {
@@ -111,7 +112,7 @@ export function composeRecap(input: RecapInput): { status: RecapStatus; snapshot
       text: takeaway.text,
       citations: [{
         updateId: updateId(video.videoId), sourceId: video.sourceId, sourceName: video.sourceName, title: video.title,
-        url: timestampUrl(video.videoId, takeaway.startSeconds), publishedAt: video.publishedAt,
+        url: SOCIAL_POST_ID.test(video.videoId) ? video.url : timestampUrl(video.videoId, takeaway.startSeconds), publishedAt: video.publishedAt,
         contentHash: video.textSha256 ?? '', evidenceQuote: takeaway.quote.trim().slice(0, 600),
         reviewId: String(takeaway.id), findingKey: `${takeaway.version}:${takeaway.id}`, lateArrival: video.late,
       }],
@@ -137,12 +138,12 @@ export function composeRecap(input: RecapInput): { status: RecapStatus; snapshot
     : input.videos.length === 0 ? 'quiet' : 'awaiting_review';
 
   const notice: string[] = [];
-  if (topics.length) notice.push('Each takeaway passed an independent check against the video transcript; open a source to see the quote.');
-  if (status === 'quiet') notice.push('No new videos from the channels you follow in this period.');
-  if (more) notice.push(`${plural(more, 'more video', 'more videos')} with checked takeaways ${more === 1 ? 'is' : 'are'} listed under all updates.`);
-  if (pending) notice.push(`${plural(pending, 'video is', 'videos are')} still being checked and will appear in a later recap.`);
-  if (nonePassed) notice.push(`${plural(nonePassed, 'video has', 'videos have')} no takeaway that passed the check; ${nonePassed === 1 ? 'it is' : 'they are'} listed under all updates.`);
-  if (missing) notice.push(`${plural(missing, 'video has', 'videos have')} no usable transcript.`);
+  if (topics.length) notice.push('Each takeaway passed an independent check against its source text. Open a source to see the quote.');
+  if (status === 'quiet') notice.push('No new updates from the channels checked in this period.');
+  if (more) notice.push(`${plural(more, 'more update', 'more updates')} with checked takeaways ${more === 1 ? 'is' : 'are'} listed under all updates.`);
+  if (pending) notice.push(`${plural(pending, 'update is', 'updates are')} still being checked and will appear in a later recap.`);
+  if (nonePassed) notice.push(`${plural(nonePassed, 'update has', 'updates have')} no takeaway that passed the check; ${nonePassed === 1 ? 'it is' : 'they are'} listed under all updates.`);
+  if (missing) notice.push(`${plural(missing, 'update has', 'updates have')} no usable source text.`);
 
   return {
     status,

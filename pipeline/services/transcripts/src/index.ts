@@ -1,6 +1,9 @@
+import { WorkerEntrypoint } from 'cloudflare:workers';
+import type { SocialPlatform } from '../../../shared/source-ids';
 import { getDatasetItems, getRun, startRun } from '../../../shared/apify';
 import { dbFromEnv, eq, inList, type Db } from '../../../shared/db';
 import { errorMessage, log } from '../../../shared/log';
+import { joinedText, sha256Hex } from '../../../shared/segments';
 import { checkBudget, loadService, recordSpend } from '../../../shared/service';
 import { parseMessage, type BaseEnv, type PipelineMessage } from '../../../shared/types';
 import { processRun, requestTranscripts, sweep, webhookRunId, type RunRow, type TranscriptsDeps, type TranscriptsStore } from './transcripts';
@@ -10,6 +13,27 @@ export interface Env extends BaseEnv {
   WEBHOOK_URL?: string;
   TAKEAWAYS_QUEUE: Queue<PipelineMessage>;
   KEYWORDS_QUEUE: Queue<PipelineMessage>;
+}
+
+/** Internal-only access to the existing, capped Apify account. */
+export class SocialApify extends WorkerEntrypoint<Env> {
+  startSocial(platform: SocialPlatform, input: Record<string, unknown>, maxItems: number, maxChargeUsd: number) {
+    const actor = platform === 'instagram' ? { actorId: 'apify~instagram-post-scraper', build: '0.0.711' }
+      : platform === 'linkedin' ? { actorId: 'harvestapi~linkedin-profile-posts', build: '0.0.89' } : null;
+    if (!actor || !Number.isInteger(maxItems) || maxItems < 1 || maxItems > 30 || !(maxChargeUsd > 0 && maxChargeUsd <= 0.072)) {
+      throw new Error('Social Apify run is outside supported bounds');
+    }
+    return startRun({ ...actor, token: this.env.APIFY_TOKEN, input, maxItems, maxTotalChargeUsd: maxChargeUsd, timeoutSecs: 240 });
+  }
+
+  socialRun(runId: string) {
+    return getRun(this.env.APIFY_TOKEN, runId);
+  }
+
+  socialItems(datasetId: string, limit: number) {
+    if (!Number.isInteger(limit) || limit < 1 || limit > 40) throw new Error('Social Apify dataset limit is out of bounds');
+    return getDatasetItems(this.env.APIFY_TOKEN, datasetId, 0, limit);
+  }
 }
 
 const enc = encodeURIComponent;
@@ -43,8 +67,23 @@ export function postgresStore(db: Db): TranscriptsStore {
 
 function deps(env: Env): TranscriptsDeps {
   const token = env.APIFY_TOKEN;
+  const db = dbFromEnv(env);
   return {
-    store: postgresStore(dbFromEnv(env)),
+    store: postgresStore(db),
+    preparePosts: async (ids, now) => {
+      const posts = await db.select<{ video_id: string; post_text: string }>('pipeline_videos',
+        `select=video_id,post_text&${inList('video_id', ids)}&post_text=not.is.null`);
+      const rows = await Promise.all(posts.map(async post => {
+        const segments = (post.post_text.match(/\S+(?:[ \t]+\S+){0,45}/gu) ?? []).map((text, index) => ({ i: index + 1, start: 0, text }));
+        const text = joinedText(segments);
+        return {
+          video_id: post.video_id, status: 'ready', segments, segment_count: segments.length,
+          char_count: text.length, text_sha256: await sha256Hex(text), ready_at: now.toISOString(), updated_at: now.toISOString(),
+        };
+      }));
+      const saved = await db.insert<{ video_id: string }>('pipeline_transcripts', rows, { onConflict: 'video_id', ignoreDuplicates: true });
+      return saved.map(row => row.video_id);
+    },
     apify: {
       startRun: start => startRun({ ...start, token }),
       getRun: runId => getRun(token, runId),
