@@ -1,5 +1,5 @@
 import { eq, inList, type Db } from '../../../shared/db';
-import type { MediaExtractor } from '../../../shared/instagram-extraction';
+import { estimateInstagramMedia, type MediaExtractor } from '../../../shared/instagram-extraction';
 import { MAX_INSTAGRAM_ASSETS, type InstagramAsset, type InstagramMedia } from '../../../shared/instagram-media';
 import { backoffMs, log, nextMonthStartIso } from '../../../shared/log';
 import { joinedText, sha256Hex } from '../../../shared/segments';
@@ -37,11 +37,7 @@ export async function prepareInstagram(db: Db, store: TranscriptsStore, extracto
     if (!(await store.claim([videoId], now)).length) continue;
     const attempts = (states.find(row => row.video_id === videoId)?.attempts ?? 0) + 1;
     const assets = post.instagram_media.assets;
-    const groups = groupInstagramMedia(assets).map(group => ({ assets: group,
-      // Allow for unknown duration and maximum output on each request.
-      estimate: 0.006 + group.reduce((usd, asset) => usd + (asset.type === 'video'
-        ? Math.max(asset.durationSeconds ?? 180, 30) * 0.00006 : 0.0004), 0),
-    }));
+    const groups = groupInstagramMedia(assets).map(group => ({ assets: group, estimate: estimateInstagramMedia(group) }));
     const estimate = groups.reduce((usd, group) => usd + group.estimate, 0);
     const updated_at = now.toISOString();
     const save = async (patch: Record<string, unknown>) => {
@@ -59,10 +55,11 @@ export async function prepareInstagram(db: Db, store: TranscriptsStore, extracto
     const segments: Segment[] = [];
     let offset = 0;
     for (const group of groups) {
-      const result = await extractor.extract(group.assets, offset, assets.length)
-        .catch(() => ({ ok: false, reason: 'Media extractor is unavailable' } as const));
-      if ('ref' in result && result.ref) await store.recordSpend({
-        service: 'transcripts', provider: 'openrouter', ref: result.ref, usd: result.cost ?? group.estimate, estimated: result.cost == null,
+      const result = await extractor.extract(group.assets, offset, assets.length, true)
+        .catch(() => ({ ok: false, reason: 'Media extractor is unavailable', charges: [] } as const));
+      const charges = result.charges ?? ('ref' in result && result.ref ? [{ ref: result.ref, cost: result.cost ?? null }] : []);
+      for (const { ref, cost } of charges) await store.recordSpend({
+        service: 'transcripts', provider: 'openrouter', ref, usd: cost ?? group.estimate / charges.length, estimated: cost == null,
       });
       if (!result.ok) {
         await save({ status: 'failed', error: result.reason, next_attempt_at: 'budgetStop' in result && result.budgetStop ? nextMonthStartIso(now)

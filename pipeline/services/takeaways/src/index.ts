@@ -10,12 +10,15 @@ import { runTakeaways, sweepTakeaways, type TakeawaysDeps } from './takeaways';
 
 export interface Env extends BaseEnv {
   OPENROUTER_API_KEY: string;
+  MEDIA: MediaBinding;
   CHECKER_QUEUE: Queue<PipelineMessage>;
 }
 
 /** Internal access to the existing capped OpenRouter key, for media extraction only. */
 export class InstagramMediaAI extends WorkerEntrypoint<Env> implements MediaExtractor {
-  extract(assets: InstagramAsset[], offset?: number, total?: number) { return extractMedia(this.env.OPENROUTER_API_KEY, assets, offset, total); }
+  extract(assets: InstagramAsset[], offset?: number, total?: number, allowClips = false) {
+    return extractMedia(this.env.OPENROUTER_API_KEY, assets, offset, total, allowClips ? this.env.MEDIA : undefined);
+  }
 }
 
 function deps(env: Env): TakeawaysDeps {

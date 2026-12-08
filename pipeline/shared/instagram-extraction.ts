@@ -4,7 +4,9 @@ import { callJson, OpenRouterError, type InputPart } from './openrouter';
 import type { Segment } from './types';
 
 const MAX_MEDIA_BYTES = 14 * 1024 * 1024;
-const MAX_VIDEO_BYTES = 20 * 1024 * 1024;
+const CLIP_SECONDS = 45;
+const MAX_CLIP_SOURCE_SECONDS = 600;
+const MAX_CLIP_SOURCE_BYTES = 100_000_000;
 const MAX_OUTPUT = 8000;
 const MODEL = 'google/gemini-2.5-flash-lite';
 const labels = { speech: 'Spoken', on_screen_text: 'On-screen text', visual: 'Visual observation' } as const;
@@ -26,16 +28,29 @@ const schema = {
 };
 
 class MediaError extends Error {}
+class InlineSizeError extends MediaError {}
 
-async function mediaBytes(asset: InstagramAsset, remaining: number, fetcher: Fetcher): Promise<{ bytes: Uint8Array; mime: string }> {
+async function mediaResponse(asset: InstagramAsset, fetcher: Fetcher): Promise<Response> {
   const url = instagramMediaUrl(asset.url);
   if (!url) throw new MediaError('Unrecognized Instagram media URL');
   const response = await fetcher(url, { redirect: 'manual', signal: AbortSignal.timeout(25_000) });
+  if (!response.ok) {
+    await response.body?.cancel();
+    throw new MediaError(`Instagram CDN returned HTTP ${response.status}`);
+  }
+  return response;
+}
+
+async function mediaBytes(response: Response, asset: InstagramAsset, remaining: number): Promise<{ bytes: Uint8Array; mime: string }> {
   const mime = response.headers.get('content-type')?.split(';')[0]?.toLowerCase() ?? '';
   const valid = asset.type === 'video' ? mime === 'video/mp4' : /^image\/(jpeg|png|webp)$/.test(mime);
-  if (!response.ok || !response.body || !valid || Number(response.headers.get('content-length')) > remaining) {
+  if (!response.ok || !response.body || !valid) {
     await response.body?.cancel();
-    throw new MediaError(!response.ok ? `Instagram CDN returned HTTP ${response.status}` : 'Instagram attachment exceeds the supported size or format');
+    throw new MediaError('Instagram attachment has an unsupported format');
+  }
+  if (Number(response.headers.get('content-length')) > remaining) {
+    await response.body.cancel();
+    throw new InlineSizeError('Instagram post exceeds the media size limit');
   }
   const reader = response.body.getReader(), chunks: Uint8Array[] = [];
   let length = 0;
@@ -45,7 +60,7 @@ async function mediaBytes(asset: InstagramAsset, remaining: number, fetcher: Fet
     length += chunk.value.byteLength;
     if (length > remaining) {
       await reader.cancel();
-      throw new MediaError('Instagram post exceeds the media size limit');
+      throw new InlineSizeError('Instagram post exceeds the media size limit');
     }
     chunks.push(chunk.value);
   }
@@ -65,17 +80,29 @@ function encodeBase64(bytes: Uint8Array): string {
   return chunks.join('');
 }
 
+function inputParts(asset: InstagramAsset, index: number, bytes: Uint8Array, mime: string): InputPart[] {
+  const url = `data:${mime};base64,${encodeBase64(bytes)}`;
+  return [{ type: 'text', text: `Attachment ${index + 1} (${asset.type})` },
+    asset.type === 'video' ? { type: 'video_url', video_url: { url } } : { type: 'image_url', image_url: { url } }];
+}
+
 export async function mediaInput(assets: InstagramAsset[], fetcher: Fetcher = fetch): Promise<InputPart[]> {
   const parts: InputPart[] = [];
-  let remaining = assets.length === 1 && assets[0]?.type === 'video' ? MAX_VIDEO_BYTES : MAX_MEDIA_BYTES;
+  let remaining = MAX_MEDIA_BYTES;
   for (const [index, asset] of assets.entries()) {
-    const { bytes, mime } = await mediaBytes(asset, remaining, fetcher);
+    const { bytes, mime } = await mediaBytes(await mediaResponse(asset, fetcher), asset, remaining);
     remaining -= bytes.byteLength;
-    const url = `data:${mime};base64,${encodeBase64(bytes)}`;
-    parts.push({ type: 'text', text: `Attachment ${index + 1} (${asset.type})` },
-      asset.type === 'video' ? { type: 'video_url', video_url: { url } } : { type: 'image_url', image_url: { url } });
+    parts.push(...inputParts(asset, index, bytes, mime));
   }
   return parts;
+}
+
+export function estimateInstagramMedia(assets: InstagramAsset[]): number {
+  const video = assets[0]?.type === 'video' ? assets[0] : undefined;
+  if (!video) return 0.006 + assets.length * 0.0004;
+  const duration = Math.max(video.durationSeconds ?? 180, 30);
+  const clips = video.durationSeconds && duration <= MAX_CLIP_SOURCE_SECONDS ? Math.ceil(duration / CLIP_SECONDS) : 1;
+  return clips * 0.006 + duration * 0.00006;
 }
 
 export function mediaSegments(value: unknown, assets: InstagramAsset[], offset = 0, total = assets.length): Segment[] {
@@ -103,29 +130,65 @@ export function mediaSegments(value: unknown, assets: InstagramAsset[], offset =
   return all;
 }
 
-export type MediaExtraction = {
-  ok: true; segments: Segment[]; ref: string; cost: number | null;
-} | {
-  ok: false; reason: string; budgetStop?: boolean; ref?: string; cost?: number | null;
+interface MediaCharge { ref: string; cost: number | null }
+
+export type MediaExtraction = ({ ok: true; segments: Segment[] } | { ok: false; reason: string; budgetStop?: boolean }) & {
+  charges?: MediaCharge[];
+  /** Keep the single-call receipt readable during independent Worker deploys. */
+  ref?: string;
+  cost?: number | null;
 };
 
 export interface MediaExtractor {
-  extract(assets: InstagramAsset[], offset?: number, total?: number): Promise<MediaExtraction>;
+  extract(assets: InstagramAsset[], offset?: number, total?: number, allowClips?: boolean): Promise<MediaExtraction>;
 }
 
-export async function extractMedia(apiKey: string, assets: InstagramAsset[], offset = 0, total = assets.length): Promise<MediaExtraction> {
-  let ref: string | undefined, cost: number | null | undefined;
+export async function extractMedia(apiKey: string, assets: InstagramAsset[], offset = 0, total = assets.length,
+  clips?: MediaBinding, fetcher: Fetcher = fetch): Promise<MediaExtraction> {
+  const charges: MediaCharge[] = [];
+  const receipts = () => ({ charges, ref: charges[0]?.ref, cost: charges[0]?.cost });
+  async function inspect(user: InputPart[], attachments: InstagramAsset[]): Promise<Segment[]> {
+    const result = await callJson<unknown>({ apiKey, model: MODEL, system, user, schemaName: 'instagram_evidence', schema, maxTokens: MAX_OUTPUT, timeoutMs: 120_000, fetcher });
+    charges.push({ ref: result.generationId, cost: result.costUsd });
+    return mediaSegments(result.value, attachments, offset, total);
+  }
   try {
     if (!assets.length || assets.length > MAX_INSTAGRAM_ASSETS || assets.some(asset => !['image', 'video'].includes(asset?.type))) {
       throw new MediaError('Instagram attachment inventory is incomplete');
     }
-    const user = await mediaInput(assets);
-    const result = await callJson<unknown>({ apiKey, model: MODEL, system, user, schemaName: 'instagram_evidence', schema, maxTokens: MAX_OUTPUT, timeoutMs: 120_000 });
-    ref = result.generationId; cost = result.costUsd;
-    return { ok: true, segments: mediaSegments(result.value, assets, offset, total), ref, cost };
+    let segments: Segment[];
+    try {
+      segments = await inspect(await mediaInput(assets, fetcher), assets);
+    } catch (error) {
+      const tooLarge = error instanceof InlineSizeError || error instanceof OpenRouterError && error.code === 'http_413';
+      const [asset] = assets;
+      if (!tooLarge || !clips || assets.length !== 1 || asset?.type !== 'video') throw error;
+      const duration = asset.durationSeconds;
+      if (!duration || duration > MAX_CLIP_SOURCE_SECONDS) throw new MediaError('Instagram video is too large and has no supported clip duration');
+      segments = [];
+      for (let start = 0; start < duration; start += CLIP_SECONDS) {
+        const source = await mediaResponse(asset, fetcher);
+        if (!source.body || source.headers.get('content-type')?.split(';')[0]?.toLowerCase() !== 'video/mp4'
+          || Number(source.headers.get('content-length')) > MAX_CLIP_SOURCE_BYTES) {
+          await source.body?.cancel();
+          throw new MediaError('Instagram video exceeds the supported clip size or format');
+        }
+        const length = Math.min(CLIP_SECONDS, duration - start);
+        // Request a full final second when rounding and let the source end naturally.
+        const clip = await clips.input(source.body).transform({ width: 540, fit: 'scale-down' })
+          .output({ mode: 'video', time: `${start}s`, duration: `${Math.ceil(length)}s`, audio: true }).response();
+        const { bytes, mime } = await mediaBytes(clip, asset, MAX_MEDIA_BYTES);
+        const evidence = await inspect(inputParts(asset, 0, bytes, mime), [{ ...asset, durationSeconds: length }]);
+        for (const segment of evidence) segments.push({ ...segment, i: segments.length + 1, start: Math.round((start + segment.start) * 100) / 100 });
+      }
+    }
+    return { ok: true, segments, ...receipts() };
   } catch (error) {
     const provider = error instanceof OpenRouterError ? error : null;
+    if (provider?.generationId && !charges.some(charge => charge.ref === provider.generationId)) {
+      charges.push({ ref: provider.generationId, cost: provider.costUsd });
+    }
     const reason = error instanceof MediaError ? error.message : provider ? `Media extraction ${provider.code}` : 'Instagram media could not be retrieved';
-    return { ok: false, reason, budgetStop: provider?.budgetStop, ref: ref ?? provider?.generationId ?? undefined, cost: cost ?? provider?.costUsd };
+    return { ok: false, reason, budgetStop: provider?.budgetStop, ...receipts() };
   }
 }

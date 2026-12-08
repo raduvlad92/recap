@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { mediaInput, mediaSegments } from '../../../shared/instagram-extraction';
+import { extractMedia, mediaInput, mediaSegments } from '../../../shared/instagram-extraction';
 import type { InstagramAsset } from '../../../shared/instagram-media';
 import { groupInstagramMedia } from '../src/instagram';
 import { postEvidenceRule } from '../../../shared/post-prompts';
@@ -29,6 +29,26 @@ describe('Instagram media evidence', () => {
     ]);
     expect(mediaSegments({ items: [{ index: 1, inspected: true, evidence: [{ kind: 'visual', seconds: 0, text: 'A power cable.' }] }] }, [image], 12, 15)[0]?.text)
       .toBe('Slide 13, Visual observation: A power cable.');
+  });
+
+  it('extracts all clips of a large reel and offsets the evidence to the original timeline', async () => {
+    const asset = { ...video, durationSeconds: 70.16 };
+    const fetcher = vi.fn<typeof fetch>().mockImplementation(async url => {
+      if (url === asset.url) return new Response('mp4', { headers: { 'content-type': 'video/mp4', 'content-length': '16565289' } });
+      const id = `generated_${fetcher.mock.calls.filter(([url]) => url !== asset.url).length}`;
+      return Response.json({ id, usage: { cost: 0.0007 }, choices: [{ finish_reason: 'stop', message: { content: JSON.stringify({
+        items: [{ index: 1, inspected: true, evidence: [{ kind: 'speech', seconds: 4, text: id }] }],
+      }) } }] });
+    });
+    const output = vi.fn((_options: MediaTransformationOutputOptions) => ({ response: async () => new Response('small mp4', { headers: { 'content-type': 'video/mp4' } }) }));
+    const binding = { input: () => ({ transform: () => ({ output }) }) } as unknown as MediaBinding;
+    await expect(extractMedia('key', [asset], 2, 4, binding, fetcher)).resolves.toMatchObject({
+      ok: true,
+      segments: [{ i: 1, start: 4, text: 'Slide 3, Spoken: generated_1' }, { i: 2, start: 49, text: 'Slide 3, Spoken: generated_2' }],
+      charges: [{ ref: 'generated_1', cost: 0.0007 }, { ref: 'generated_2', cost: 0.0007 }],
+    });
+    expect(output.mock.calls).toEqual([[{ mode: 'video', time: '0s', duration: '45s', audio: true }],
+      [{ mode: 'video', time: '45s', duration: '26s', audio: true }]]);
   });
 
   it('distinguishes spoken words, on-screen text and observations and requires every slide', () => {

@@ -19,5 +19,6 @@
     }],
     "producers": [{ "binding": "CHECKER_QUEUE", "queue": "pipeline-checker" }]
   },
+  "media": { "binding": "MEDIA" },
   "observability": { "enabled": true }
 }
