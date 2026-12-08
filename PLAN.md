@@ -9,7 +9,7 @@
 
 ## Now
 
-- Nothing in progress.
+- **Founder’s Instagram thread (Codex).** Verify reels, carousels and photos, then replay affected historical posts.
 
 ## Next
 
