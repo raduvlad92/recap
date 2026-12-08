@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { parseMessage } from '../../../shared/types';
-import { socialInput, socialRows, wantedSocialChannels } from '../src/social';
+import { settledUsage, socialInput, socialRows, wantedSocialChannels } from '../src/social';
 
 const now = new Date('2026-12-08T12:00:00Z');
 const since_at = '2026-12-06T12:00:00.123+00:00';
@@ -45,4 +45,12 @@ describe('public social discovery', () => {
     expect(parseMessage(message)).toEqual(message);
     expect(parseMessage({ ...message, videoId: 'linkedin:/bad' })).toBeNull();
   });
+});
+
+
+it('waits for the terminal provider charge to settle before treating it as actual', () => {
+  const run = { id: 'runABC123', status: 'SUCCEEDED', defaultDatasetId: 'dataABC123', usageTotalUsd: 0.00005, finishedAt: '2026-12-08T11:59:30Z' };
+  expect(settledUsage(run, now)).toBeNull();
+  expect(settledUsage({ ...run, usageTotalUsd: 0.00605 }, new Date('2026-12-08T12:10:00Z'))).toBe(0.00605);
+  expect(settledUsage({ ...run, status: 'RUNNING', finishedAt: '2026-12-08T11:50:00Z' }, now)).toBeNull();
 });

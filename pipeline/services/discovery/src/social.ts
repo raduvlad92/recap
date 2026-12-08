@@ -8,6 +8,7 @@ import type { DiscoveryStore, VideoRow } from './discovery';
 
 const POSTS_PER_SOURCE = 3;
 const DAY_MS = 86_400_000;
+const USAGE_SETTLE_MS = 10 * 60_000;
 
 export interface SocialApifyBinding {
   startSocial(platform: SocialPlatform, input: Record<string, unknown>, maxItems: number, maxChargeUsd: number): Promise<ApifyRun>;
@@ -84,11 +85,33 @@ export function wantedSocialChannels(readers: Awaited<ReturnType<DiscoveryStore[
 
 const dayFilter = (run: SocialRun) => `${eq('platform', run.platform)}&${eq('check_date', run.check_date)}`;
 
+/** Pay-per-event usage can increase after Apify reports a terminal status. */
+export function settledUsage(run: ApifyRun | null, now: Date): number | null {
+  const finished = Date.parse(run?.finishedAt ?? '');
+  return run && TERMINAL_RUN_STATUSES.has(run.status) && finished <= now.getTime() - USAGE_SETTLE_MS ? run.usageTotalUsd : null;
+}
+
+async function reconcileSocialSpend(db: Db, apify: SocialApifyBinding, now: Date): Promise<void> {
+  const after = encodeURIComponent(new Date(now.getTime() - 2 * DAY_MS).toISOString());
+  const before = encodeURIComponent(new Date(now.getTime() - USAGE_SETTLE_MS).toISOString());
+  const entries = await db.select<{ ref: string }>('pipeline_spend',
+    `select=ref&service=eq.discovery&provider=eq.apify&estimated=eq.true&created_at=gte.${after}&created_at=lte.${before}&ref=not.like.social:*&limit=8`);
+  for (const { ref } of entries) {
+    try {
+      const usd = settledUsage(await apify.socialRun(ref), now);
+      if (usd !== null) await recordSpend(db, { service: 'discovery', provider: 'apify', ref, usd }, { replace: true });
+    } catch (error) {
+      log('discovery', 'social_spend_reconcile_failed', { runId: ref, error: errorMessage(error) });
+    }
+  }
+}
+
 async function finishRun(db: Db, run: SocialRun, apify: SocialApifyBinding, now: Date, send: (messages: PipelineMessage[]) => Promise<void>): Promise<void> {
   const provider = run.run_id ? await apify.socialRun(run.run_id) : null;
   if (provider ? !TERMINAL_RUN_STATUSES.has(provider.status) : now.getTime() - Date.parse(run.started_at) < 20 * 60_000) return;
-  const charge = provider?.usageTotalUsd ?? Number(run.max_charge_usd);
-  await recordSpend(db, { service: 'discovery', provider: 'apify', ref: run.run_id ?? `social:${run.platform}:${run.check_date}`, usd: charge, estimated: provider?.usageTotalUsd == null });
+  const settled = settledUsage(provider, now);
+  const charge = settled ?? Number(run.max_charge_usd);
+  await recordSpend(db, { service: 'discovery', provider: 'apify', ref: run.run_id ?? `social:${run.platform}:${run.check_date}`, usd: charge, estimated: settled === null });
 
   const successful = provider?.status === 'SUCCEEDED' && !!provider.defaultDatasetId;
   const items = successful ? await apify.socialItems(provider.defaultDatasetId!, run.channel_ids.length * POSTS_PER_SOURCE + run.channel_ids.length) : [];
@@ -104,12 +127,13 @@ async function finishRun(db: Db, run: SocialRun, apify: SocialApifyBinding, now:
     });
   }
   await db.update('pipeline_social_runs', dayFilter(run), { processed_at: now.toISOString() });
-  log('discovery', 'social_run_finished', { platform: run.platform, runId: run.run_id, posts: posts.length, inserted: fresh.length, chargeUsd: charge, estimated: provider?.usageTotalUsd == null });
+  log('discovery', 'social_run_finished', { platform: run.platform, runId: run.run_id, posts: posts.length, inserted: fresh.length, chargeUsd: charge, estimated: settled === null });
 }
 
 export async function collectSocial(db: Db, store: DiscoveryStore, apify: SocialApifyBinding, now: Date, send: (messages: PipelineMessage[]) => Promise<void>) {
   const service = await store.service();
   if (!service.enabled) return;
+  await reconcileSocialSpend(db, apify, now).catch(error => log('discovery', 'social_spend_read_failed', { error: errorMessage(error) }));
   const active = (await db.select<SocialRun>('pipeline_social_runs', 'processed_at=is.null&limit=1'))[0];
   if (active) return finishRun(db, active, apify, now, send);
   if (service.settings.socialEnabled !== true) return;
