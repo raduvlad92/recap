@@ -176,3 +176,18 @@ describe('unclassified inspection and saved-library escape route', () => {
     expect(renderToStaticMarkup(createElement(UnclassifiedVideoUpdates, { updates: [], density: 'regular', renderUpdate }))).toBe('');
   });
 });
+
+describe('Pipeline v2 card labels', () => {
+  const v2 = (pipeline: Partial<NonNullable<Update['pipeline']>>) => update({ pipeline: { version: 'v2', transcript: 'ready', takeawayState: 'empty', keywordState: 'ready', takeaways: [], keywords: [{ name: 'Display', kind: 'topic' }], ...pipeline } });
+  it('says a Short is skipped on purpose instead of claiming captions are unavailable', () => {
+    const html = status(v2({ transcript: 'short', keywordState: 'empty', keywords: [] }));
+    expect(html).toContain('Short · not summarized');
+    expect(html).not.toContain('Captions unavailable');
+    expect(html).not.toContain('No keywords found');
+  });
+  it('says when the checker rejected every takeaway', () => {
+    const html = status(v2({}));
+    expect(html).toContain('No takeaway passed the check');
+    expect(html).not.toContain('No editorial takeaways');
+  });
+});

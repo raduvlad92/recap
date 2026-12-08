@@ -9,8 +9,10 @@ import './content-processing.css';
 
 type StatusLabel = { label: string; tone?: 'attention' | 'paused' };
 
-function processingLabels(processing: ContentProcessing, coverage: string | undefined, t: Translator): StatusLabel[] {
+function processingLabels(processing: ContentProcessing, coverage: string | undefined, t: Translator, pipeline?: SourceUpdate['pipeline']): StatusLabel[] {
   const labels: StatusLabel[] = [];
+  // Pipeline v2 skips Shorts on purpose; they have no takeaways or keywords to wait for.
+  if (pipeline?.transcript === 'short') return [{ label: t('shortNotSummarized') }];
   const reason = processing.reason || '';
   const pauseDetail = /unknown_charge_hold|correction_charge_unknown/i.test(reason) ? t('pauseCharge')
     : /budget|spend|cost|allowance|reservation|call_limit/i.test(reason) ? t('pauseBudget')
@@ -33,7 +35,8 @@ function processingLabels(processing: ContentProcessing, coverage: string | unde
     unavailable: { label: t('takeawaysUnavailable') },
     failed: { label: t('takeawaysFailed'), tone: 'attention' },
     blocked: paused('takeawaysPaused'),
-    empty: { label: t('takeawaysEmpty') },
+    // Pipeline v2: the checker rejected every drafted takeaway.
+    empty: { label: t(pipeline ? 'takeawaysNonePassed' : 'takeawaysEmpty') },
   };
   const keywords: Record<ContentProcessing['keywords'], StatusLabel | null> = {
     pending: { label: t('keywordsPending') },
@@ -55,7 +58,7 @@ function processingLabels(processing: ContentProcessing, coverage: string | unde
 
 export function ContentProcessingStatus({ update }: { update: SourceUpdate; processing?: ContentProcessing }) {
   const { t } = useReaderLanguage();
-  const labels = processingLabels(getPublishedContentProcessing(update), update.coverage, t);
+  const labels = processingLabels(getPublishedContentProcessing(update), update.coverage, t, update.pipeline);
   if (update.format === 'video' && videoFormatKind(update) === 'unknown') labels.unshift({ label: t('formatUnchecked') });
   if (!labels.length) return null;
   return <ul className="content-processing-status" aria-label={t('contentProcessing')}>
