@@ -9,11 +9,12 @@
 
 ## Now
 
-- [ ] **PM lane (Claude):** checker `ck4`. On the 23 newest videos only 43% of takeaways passed and 6 videos had none. Most failures were the rules being too strict (synonyms, units, model numbers) or the takeaway naming its subject from elsewhere in the video. `ck4` runs beside `ck3`; readers switch when it measures better.
-- [ ] **PM lane (Claude):** Pipeline v2 health in `/api/health`.
+- Nothing in progress.
 
-## Next (after MVP)
+## Next
 
+- [ ] Takeaways `tk3`: 9 of the 23 newest videos got only two or three drafts. Record why drafts are dropped, draft a few more candidates, apply the rules while drafting, widen a citation to the neighbouring segment that holds a missing number, keep hedges ("I believe"), and name a speaker only when the transcript or title shows who it is. Target: every regular video has at least 2 published takeaways and 70% pass.
+- [ ] Budget: the checker reaches its $1.20 budget around 17 December at the current 4 videos a day; Pipeline v2 needs about $6 to $7 a month at 22 channels.
 - [ ] Checker: flag prices whose decimal looks mis-transcribed (left out of `ck4`).
 - [ ] Grow the labelled test set ([PHASE-2-TEST-SET.json](docs/pipeline/PHASE-2-TEST-SET.json): 10 videos, labelled by an agent) with about an hour of founder labelling.
 - [ ] Email reminders: the Recap service sends the optional reminder at the reader's time. They are off for now.
@@ -37,6 +38,7 @@
   - The jobs worker and its queues are deleted, and the website is one plain worker (#113).
   - Refresh buttons and `/api/collect` are gone, and all AI goes through OpenRouter (#115).
   - Database compacted from 376 MB to 323 MB.
+- **8 December, checker `ck4` and health.** On the 23 newest videos, takeaways passing rose from 43% to 67% and no video is left without takeaways; `ck4` also catches beliefs stated as facts (#119). `/api/health?pipeline=v2` reports Pipeline v2 health (#120).
 - **8 December, MVP done.** Signed-in review at 1440 and 390: 37 cards, recap with timestamped quotes, no sideways scrolling. Settings copy fixed (#117).
 - **8 December, spending.** The new pipeline's budgets total $5.90 a month. The AI services use OpenRouter key `therecap-prod`, capped at $5 a month.
 - **5 December, phases 0 to 2.**
