@@ -249,7 +249,7 @@ describe('takeaways evidence-v2 (tk2)', () => {
   });
 });
 
-describe('checker ck3 behaviour', () => {
+describe('checker ck3 and ck4 behaviour', () => {
   function checker(settings: Record<string, unknown>, takeaways: TakeawayItem[]) {
     const base = baseStore('checker', { settings: { version: 'ck3', ...settings } });
     const verdicts: VerdictRow[] = [];
@@ -272,6 +272,19 @@ describe('checker ck3 behaviour', () => {
     await runChecks({ store, apiKey: 'k', now: () => NOW, callJson: model.fn }, [{ videoId: 'aaaaaaaaaaa', kind: 'takeaways', version: 'tk2' }]);
     expect(verdicts.find(v => v.item_id === 21)?.verdict).toBe('pass');
     expect(verdicts.find(v => v.item_id === 22)).toMatchObject({ verdict: 'fail', reasons: expect.arrayContaining(['number 499 is not in the cited text']) });
+  });
+
+  it('ck4: sends names the video gives elsewhere to the AI check with where they appear; fails names it never gives', async () => {
+    const { verdicts, store } = checker({ version: 'ck4' }, [
+      { id: 31, text: 'Valve says the Steam Deck 2 is sponsored by a VPN.', quote: SEGMENTS[3]!.text, segment_from: 4, segment_to: 4 },
+      { id: 32, text: 'The console from Nintendo ships in March.', quote: SEGMENTS[2]!.text, segment_from: 3, segment_to: 3 },
+    ]);
+    const model = fakeModel([{ results: [{ id: 1, verdict: 'supported', confidence: 0.9, reason: 'ok' }] }]);
+    await runChecks({ store, apiKey: 'k', now: () => NOW, callJson: model.fn }, [{ videoId: 'aaaaaaaaaaa', kind: 'takeaways', version: 'tk2' }]);
+    expect(model.calls[0]!.user).toContain('Video: Valve Steam Deck 2 review (channel: TechLinked)');
+    expect(model.calls[0]!.system).toContain('belief, guess, rumour or prediction is stated as a fact');
+    expect(verdicts.find(v => v.item_id === 32)).toMatchObject({ verdict: 'fail', reasons: ['name "Nintendo" is not in the video'] });
+    expect(verdicts.find(v => v.item_id === 31)?.verdict).toBe('pass');
   });
 
   it('skips draft versions outside onlyDraftVersions without calling a model', async () => {

@@ -9,14 +9,12 @@
 
 ## Now
 
-- Nothing in progress. Pick the next item below and put your thread name on it.
+- [ ] **PM lane (Claude):** checker `ck4`. On the 23 newest videos only 43% of takeaways passed and 6 videos had none. Most failures were the rules being too strict (synonyms, units, model numbers) or the takeaway naming its subject from elsewhere in the video. `ck4` runs beside `ck3`; readers switch when it measures better.
+- [ ] **PM lane (Claude):** Pipeline v2 health in `/api/health`.
 
 ## Next (after MVP)
 
-- [ ] Checker `ck4`:
-  - treat "about", "around", "approximately" and "roughly" as the same qualifier, and "%" the same as "percent";
-  - flag predictions stated as facts;
-  - flag prices whose decimal looks mis-transcribed.
+- [ ] Checker: flag prices whose decimal looks mis-transcribed (left out of `ck4`).
 - [ ] Grow the labelled test set ([PHASE-2-TEST-SET.json](docs/pipeline/PHASE-2-TEST-SET.json): 10 videos, labelled by an agent) with about an hour of founder labelling.
 - [ ] Email reminders: the Recap service sends the optional reminder at the reader's time. They are off for now.
 - [ ] Remove the old pipeline's remaining code: the workers in `netlify/functions`, their SQL functions and tests, and `scripts/flow9-readiness.mjs`.

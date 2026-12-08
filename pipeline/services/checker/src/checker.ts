@@ -1,5 +1,5 @@
 import { modelSettings, runJobs, type AnalysisStore, type Job, type JobContext, type JobOutcome } from '../../../shared/analysis';
-import { keywordRuleProblems, takeawayRuleProblems } from '../../../shared/grounding';
+import { keywordRuleProblems, takeawayRules, type NamedElsewhere } from '../../../shared/grounding';
 import { estimateCallUsd, type callJson } from '../../../shared/openrouter';
 import { numberSetting, stringSetting } from '../../../shared/service';
 import { VERSION, type DraftKind, type Segment } from '../../../shared/types';
@@ -25,11 +25,11 @@ export interface CheckerDeps { store: CheckerStore; apiKey: string; now: () => D
 
 export interface CheckJob extends Job { kind: DraftKind; draftVersion: string; checkerVersion: string }
 
-export const takeawayCheckSystem = `You check takeaways written from a video transcript. For each item you get the takeaway, the transcript text it cites, and one neighbouring segment before and after, marked as context.
+export const takeawayCheckSystem = `You check takeaways written from a video transcript. You get the video's title and channel. For each item you get the takeaway, the transcript text it cites, one neighbouring segment before and after marked as context, and sometimes lines showing where the video names something the cited text only calls "it", "this", "he" or "they".
 
 Judge each item only against the supplied text:
-- supported: every part of the takeaway, including numbers, units, names, dates, qualifiers such as "up to" or "about", and who said it, is stated or directly implied by the cited text, and nothing important is misrepresented.
-- unsupported: any part is missing, contradicted, exaggerated, generalized, or attributed to the wrong source.
+- supported: every fact in the takeaway, including numbers, units, dates and qualifiers such as "up to", "about" or "I think", is stated or directly implied by the cited text, and nothing important is misrepresented. A name may come from the "Named elsewhere" lines, the title or the channel when it clearly identifies what the cited text is about. Plain paraphrase, simplification and leaving out minor details are fine when the meaning does not change.
+- unsupported: any fact is missing, contradicted, exaggerated or generalized; a belief, guess, rumour or prediction is stated as a fact; or a statement is attributed to someone the supplied text, title and channel do not show said it.
 - uncertain: the text is ambiguous or garbled, or you cannot tell.
 
 confidence is a number from 0 to 1 for your verdict. reason is under 120 characters.`;
@@ -61,13 +61,18 @@ export const checkSchema = {
 
 const segmentText = (segments: readonly Segment[], n: number) => segments[n - 1]?.text ?? '';
 
-export function takeawayPrompt(items: readonly TakeawayItem[], segments: readonly Segment[]): string {
-  return items.map((item, index) => [
+export interface VideoInfo { title: string; channel: string | null }
+
+export function takeawayPrompt(items: readonly TakeawayItem[], segments: readonly Segment[], info?: VideoInfo,
+  elsewhere: ReadonlyMap<number, readonly NamedElsewhere[]> = new Map()): string {
+  const header = info?.title ? `Video: ${info.title}${info.channel ? ` (channel: ${info.channel})` : ''}\n\n` : '';
+  return header + items.map((item, index) => [
     `Item ${index + 1}`,
     `Takeaway: ${item.text}`,
     `Context before: ${segmentText(segments, item.segment_from - 1) || '(start of video)'}`,
     `Cited text: ${item.quote}`,
     `Context after: ${segmentText(segments, item.segment_to + 1) || '(end of video)'}`,
+    ...(elsewhere.get(item.id) ?? []).map(n => `Named elsewhere in the video: ${n.name} (segment ${n.segment}: "${n.snippet}")`),
   ].join('\n')).join('\n\n');
 }
 
@@ -118,21 +123,26 @@ export async function checkDrafts(job: CheckJob, context: JobContext, deps: Chec
   const keywords = job.kind === 'keywords' ? await deps.store.keywords(job.videoId, job.draftVersion) : [];
   const rows: VerdictRow[] = [];
   const base = { item_type: itemType, video_id: job.videoId, checker_version: job.checkerVersion };
-  const info = job.kind === 'takeaways' ? await deps.store.video(job.videoId) : { title: '', channel: null };
+  const info: VideoInfo = job.kind === 'takeaways' ? await deps.store.video(job.videoId) : { title: '', channel: null };
   const nearby = (item: TakeawayItem) => [item.segment_from - 2, item.segment_from - 1, item.segment_to + 1, item.segment_to + 2]
     .map(n => segmentText(segments, n)).concat(info.title, info.channel ?? '').join(' ');
-  // Rules first: failures need no AI call.
+  // Rules first: failures need no AI call. Names the video gives outside the cited text go to the AI check with where they appear.
   const toJudge: Array<TakeawayItem | KeywordItem> = [];
+  const elsewhere = new Map<number, NamedElsewhere[]>();
   for (const item of [...takeaways, ...keywords]) {
-    const problems = 'quote' in item ? takeawayRuleProblems(item.text, item.quote, nearby(item))
-      : keywordRuleProblems(item.name, item.segments.map(n => segmentText(segments, n)));
+    let problems: string[];
+    if ('quote' in item) {
+      const rules = takeawayRules(item.text, item.quote, nearby(item), segments);
+      problems = rules.problems;
+      if (rules.elsewhere.length) elsewhere.set(item.id, rules.elsewhere.slice(0, 4));
+    } else problems = keywordRuleProblems(item.name, item.segments.map(n => segmentText(segments, n)));
     if (problems.length) rows.push({ ...base, item_id: item.id, verdict: 'fail', confidence: 1, reasons: problems.slice(0, 5) });
     else toJudge.push(item);
   }
   let model: string | null = null;
   if (toJudge.length) {
     const system = job.kind === 'takeaways' ? takeawayCheckSystem : keywordCheckSystem;
-    const user = job.kind === 'takeaways' ? takeawayPrompt(toJudge as TakeawayItem[], segments) : keywordPrompt(toJudge as KeywordItem[], segments);
+    const user = job.kind === 'takeaways' ? takeawayPrompt(toJudge as TakeawayItem[], segments, info, elsewhere) : keywordPrompt(toJudge as KeywordItem[], segments);
     const estimate = estimateCallUsd(system.length + user.length, settings.maxTokens, settings.inputUsdPerMillion, settings.outputUsdPerMillion);
     await context.ensureBudget(estimate);
     const answer = await context.call<unknown>({
