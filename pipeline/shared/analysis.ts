@@ -4,7 +4,7 @@ import { callJson, OpenRouterError, type JsonCall, type JsonResult } from './ope
 import { checkBudget, loadService, numberSetting, recordSpend, stringSetting, type BudgetCheck, type ServiceRow, type SpendEntry } from './service';
 import type { ServiceName } from './types';
 
-export type AnalysisService = Extract<ServiceName, 'takeaways' | 'keywords' | 'checker'>;
+export type AnalysisService = Extract<ServiceName, 'takeaways' | 'keywords' | 'checker' | 'guides'>;
 
 /** Database operations every analysis service shares. */
 export interface AnalysisStore {
@@ -57,7 +57,7 @@ export interface RunJobsOptions<J extends Job> {
 
 export interface RunJobsResult { skipped?: 'disabled'; done: number; failed: number; notReady: number; notClaimed: number; stopped: boolean }
 
-/** Claim, budget, call, record spend, finish: the loop shared by all three services. */
+/** Claim, budget, call, record spend, finish: the loop shared by the analysis jobs. */
 export async function runJobs<J extends Job>(options: RunJobsOptions<J>): Promise<RunJobsResult> {
   const result: RunJobsResult = { done: 0, failed: 0, notReady: 0, notClaimed: 0, stopped: false };
   const service = await options.store.service();

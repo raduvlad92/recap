@@ -43,6 +43,11 @@
 .source-layout-card .update-card-bottom{padding-top:12px;gap:8px}
 .source-layout-card .video-highlights{margin-top:12px;line-height:1.55;gap:7px}
 .source-layout-card .transcript-button{align-self:flex-start}
+.step-by-step-guide > summary{cursor:pointer;list-style:none}
+.step-by-step-guide > summary::-webkit-details-marker{display:none}
+.step-by-step-guide > ol{padding-inline-start:1.5rem;margin-block:8px 12px;line-height:1.5;overflow-wrap:anywhere}
+.step-by-step-guide > ol > li + li{margin-top:8px}
+.step-by-step-guide > ol a{white-space:nowrap}
 .post-relationship{display:flex;align-items:center;gap:6px;color:#397868;font-size:11px;font-weight:500;margin-bottom:10px;overflow-wrap:anywhere}
 .post-relationship svg{flex:none}
 .post-reference{border-left:2px solid #a9c5b5;background:#f5f7f2;padding:12px 14px;margin:0 0 14px;border-radius:0 9px 9px 0;min-width:0}

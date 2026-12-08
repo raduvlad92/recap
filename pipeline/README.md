@@ -28,6 +28,8 @@ npx wrangler deploy -c services/<name>/wrangler.jsonc
 
 Nothing else pauses. Secrets are set once per Worker with `npx wrangler secret put <NAME> -c services/<name>/wrangler.jsonc`: `SUPABASE_SECRET_KEY` (the `recap_pipeline_v2` key) for all, `APIFY_TOKEN` for transcripts, `OPENROUTER_API_KEY` for takeaways, keywords and checker. The recap service needs only `SUPABASE_SECRET_KEY`.
 
+The Takeaways worker also runs guide checks on ready transcripts and post evidence. The `guides` row in `pipeline_services` controls those jobs and their monthly budget. Its sweep picks up existing imports. A separate model compares every section against the ordered steps and checks one revision if the draft missed details present in the source. The reader sees the guide only when every section passes, or a link to the original when a gap remains.
+
 ## Database changes
 
 Add `db/migrations/NNNN_name.sql` ending in a bare `commit;`, add checks to `db/tests/`, run `npm run rehearse:db`, then `SUPABASE_ACCESS_TOKEN=… db/apply.sh` (each migration is applied once and journaled in `pipeline_schema_migrations`).

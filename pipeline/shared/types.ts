@@ -2,7 +2,7 @@
 
 import { SOCIAL_POST_ID, VIDEO_ID } from './source-ids';
 
-export type ServiceName = 'discovery' | 'transcripts' | 'takeaways' | 'keywords' | 'checker' | 'recap';
+export type ServiceName = 'discovery' | 'transcripts' | 'takeaways' | 'keywords' | 'checker' | 'recap' | 'guides';
 export type DraftKind = 'takeaways' | 'keywords';
 
 export type PipelineMessage =

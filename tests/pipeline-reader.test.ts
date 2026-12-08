@@ -1,5 +1,5 @@
-import { describe, expect, it } from 'vitest';
-import { followedChannels, formatDuration } from '../netlify/functions/_shared/reader-videos';
+import { describe, expect, it, vi } from 'vitest';
+import { createReaderVideosHandler, followedChannels, formatDuration } from '../netlify/functions/_shared/reader-videos';
 import { getPublishedContentProcessing } from '../src/lib/content-processing';
 import { mergePipelineVideos } from '../src/lib/pipeline-reader';
 import type { PipelineReaderVideo } from '../src/lib/pipeline-reader-types';
@@ -55,6 +55,33 @@ describe('followed handle links', () => {
     const map = followedChannels([{ id: 's1', platform: 'YouTube', url: 'https://youtube.com/@someone', youtubeChannelId: id }, { id: 's2', platform: 'YouTube', url: 'https://youtube.com/@unresolved' }], ['s1', 's2']);
     expect([...map.entries()]).toEqual([[id, 's1']]);
   });
+});
+
+it('opens only a complete guide for a followed channel', async () => {
+  const steps = [{ text: 'Lift off the shade.', quote: 'Now lift off the shade.', startSeconds: 30, from: 4, to: 4 }];
+  const follows = ['s-tl'];
+  const openGuide = vi.fn().mockResolvedValue({ data: [{ steps }], error: null });
+  const result = (data: unknown) => ({ data, error: null });
+  const services = { select: vi.fn().mockReturnThis(), eq: vi.fn().mockReturnThis(),
+    maybeSingle: async () => result({ enabled: true }) };
+  const workspace = { select: vi.fn().mockReturnThis(), eq: vi.fn().mockReturnThis(),
+    maybeSingle: async () => result({ sources: [{ id: 's-tl', platform: 'YouTube', url: `https://www.youtube.com/channel/${TL}` }], followed: follows }) };
+  const videos = { select: vi.fn().mockReturnThis(), eq: vi.fn().mockReturnThis(), limit: async () => result([{ channel_id: TL }]) };
+  const guides = { select: vi.fn().mockReturnThis(), eq: vi.fn().mockReturnThis(), limit: openGuide };
+  const tables = { pipeline_services: services, reader_workspaces: workspace, pipeline_videos: videos, pipeline_published_guides: guides };
+  const db = { from: (table: keyof typeof tables) => tables[table] };
+  const handler = createReaderVideosHandler({ verify: async () => 'reader', db: (() => db) as never });
+  const request = () => handler(new Request('https://recap.example/api/reader-videos?guide=aaaaaaaaaaa'));
+  const response = await request();
+  expect(response.status).toBe(200);
+  expect(response.headers.get('cache-control')).toBe('no-store');
+  expect(await response.json()).toEqual({ steps: [{ text: steps[0]!.text, quote: steps[0]!.quote, startSeconds: 30 }] });
+  expect(guides.eq).toHaveBeenCalledWith('status', 'complete');
+  openGuide.mockResolvedValueOnce(result([]));
+  expect((await request()).status).toBe(404);
+  follows.pop();
+  expect((await request()).status).toBe(404);
+  expect(openGuide).toHaveBeenCalledTimes(2);
 });
 
 it('keeps saved post IDs while adding checked post text and untimed findings', () => {

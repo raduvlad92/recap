@@ -6,6 +6,7 @@ import { dbFromEnv } from '../../../shared/db';
 import { errorMessage, log } from '../../../shared/log';
 import { pendingVideos, readySource, replaceRows } from '../../../shared/postgres-analysis';
 import { parseMessage, type BaseEnv, type PipelineMessage } from '../../../shared/types';
+import { runGuides } from './guides';
 import { runTakeaways, sweepTakeaways, type TakeawaysDeps } from './takeaways';
 
 export interface Env extends BaseEnv {
@@ -37,8 +38,11 @@ function deps(env: Env): TakeawaysDeps {
 }
 
 export default {
-  async queue(batch, env): Promise<void> {
+  async queue(batch, env, ctx): Promise<void> {
     const ids = batch.messages.flatMap(m => { const p = parseMessage(m.body); return p?.type === 'transcript.ready' ? [p.videoId] : []; });
+    ctx.waitUntil(runGuides(dbFromEnv(env), env.OPENROUTER_API_KEY, ids).catch(error => {
+      log('guides', 'queue_failed', { error: errorMessage(error) });
+    }));
     try {
       await runTakeaways(deps(env), ids);
       batch.ackAll();
@@ -47,7 +51,10 @@ export default {
       batch.retryAll({ delaySeconds: 300 });
     }
   },
-  async scheduled(_controller, env): Promise<void> {
+  async scheduled(_controller, env, ctx): Promise<void> {
+    ctx.waitUntil(runGuides(dbFromEnv(env), env.OPENROUTER_API_KEY).catch(error => {
+      log('guides', 'sweep_failed', { error: errorMessage(error) });
+    }));
     await sweepTakeaways(deps(env));
   },
 } satisfies ExportedHandler<Env, PipelineMessage>;

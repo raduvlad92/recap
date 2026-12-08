@@ -1,5 +1,9 @@
 # Decisions and interview
 
+## 8 December 2026 — save step-by-step guides
+
+The founder asked TheRecap to check imported content for step-by-step guides, save all the steps, and show them in a separate control on the source card.
+
 ## 5 December 2026 — keep the project fast: Claude builds, and CI enforces the speed rules
 
 The founder said: "please rewrite the memory and plan for this project so that openai cannot make it slow again and continue on what you build".

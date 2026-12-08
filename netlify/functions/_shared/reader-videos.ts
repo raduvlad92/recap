@@ -2,7 +2,7 @@ import { INSTAGRAM_POST_ID, type InstagramMedia } from '../../../pipeline/shared
 import { sanitizePostMedia } from '../../../src/lib/post-media';
 /** Reader cards from Pipeline v2 for the channels a reader follows, with only the takeaways and keywords the checker published.
  * Pipeline tables are service-role only; this handler returns a reader's own subset. */
-import type { PipelineReaderPage, PipelineReaderVideo, PipelineTranscript } from '../../../src/lib/pipeline-reader-types';
+import type { PipelineGuideStatus, PipelineGuideStep, PipelineReaderPage, PipelineReaderVideo, PipelineTranscript } from '../../../src/lib/pipeline-reader-types';
 import { VIDEO_ID, SOCIAL_POST_ID, sourceChannel } from '../../../pipeline/shared/source-ids';
 import { database } from './admin-data';
 import { authenticate, CollectionError, errorResponse, json, runtimeEnv, type Env } from './security';
@@ -52,11 +52,12 @@ export async function readerVideos(db: DB, channels: Map<string, string>): Promi
     .in('channel_id', covered).order('published_at', { ascending: false }).limit(MAX_VIDEOS));
   if (!videos.length) return [];
   const ids = videos.map(video => video.video_id);
-  const [takeaways, keywords, transcripts, verdicts] = await Promise.all([
+  const [takeaways, keywords, transcripts, verdicts, guides] = await Promise.all([
     rows<TakeawayRow>(db.from('pipeline_published_takeaways').select('video_id,position,text,quote,start_seconds').in('video_id', ids).order('position')),
     rows<KeywordRow>(db.from('pipeline_published_keywords').select('video_id,name,kind,relevance').in('video_id', ids)),
     rows<TranscriptRow>(db.from('pipeline_transcripts').select('video_id,status,duration_seconds,instagram_evidence').in('video_id', ids)),
     rows<VerdictRow>(db.from('pipeline_current_verdicts').select('video_id,item_type,verdict,owner_decision').in('video_id', ids)),
+    rows<{ video_id: string; status: PipelineGuideStatus }>(db.from('pipeline_published_guides').select('video_id,status').in('video_id', ids)).catch(() => []),
   ]);
   return videos.map(video => {
     const transcript = transcripts.find(row => row.video_id === video.video_id);
@@ -81,6 +82,7 @@ export async function readerVideos(db: DB, channels: Map<string, string>): Promi
       takeawayState: short ? 'empty' : analysis('takeaway', videoTakeaways.length),
       keywordState: short ? 'empty' : analysis('keyword', videoKeywords.length),
       takeaways: videoTakeaways, keywords: videoKeywords,
+      guideStatus: guides.find(guide => guide.video_id === video.video_id)?.status,
     } satisfies PipelineReaderVideo;
   });
 }
@@ -92,6 +94,16 @@ async function readerTranscript(db: DB, channels: Map<string, string>, videoId: 
   if (row?.status !== 'ready' || !Array.isArray(row.segments) || INSTAGRAM_POST_ID.test(videoId) && !row.instagram_evidence) return fail('transcript_not_found', 404, 'This transcript is unavailable.');
   return { videoId, segments: row.segments.flatMap(segment => segment && typeof segment.text === 'string' && Number.isFinite(segment.start)
     ? [{ start: Number(segment.start), text: segment.text }] : []) };
+}
+
+async function readerGuide(db: DB, channels: Map<string, string>, videoId: string): Promise<{ steps: PipelineGuideStep[] }> {
+  const unavailable = () => fail('guide_not_found', 404, 'This guide is unavailable.');
+  const [video] = await rows<{ channel_id: string }>(db.from('pipeline_videos').select('channel_id').eq('video_id', videoId).limit(1));
+  if (!video || !channels.has(video.channel_id)) return unavailable();
+  const [guide] = await rows<{ steps: PipelineGuideStep[] }>(db.from('pipeline_published_guides')
+    .select('steps').eq('video_id', videoId).eq('status', 'complete').limit(1));
+  if (!guide?.steps.length) return unavailable();
+  return { steps: guide.steps.map(({ text, quote, startSeconds }) => ({ text, quote, startSeconds })) };
 }
 
 export function createReaderVideosHandler(overrides: Partial<{ env: Env; db: () => DB; verify: typeof authenticate }> = {}) {
@@ -107,7 +119,13 @@ export function createReaderVideosHandler(overrides: Partial<{ env: Env; db: () 
       const workspace = await db.from('reader_workspaces').select('sources:state->customSources,followed:state->followedSourceIds').eq('user_id', readerId).maybeSingle();
       if (workspace.error) fail('workspace_read_failed');
       const channels = followedChannels(workspace.data?.sources, workspace.data?.followed);
-      const transcript = new URL(request.url).searchParams.get('transcript');
+      const params = new URL(request.url).searchParams;
+      const guide = params.get('guide');
+      if (guide !== null) {
+        if (!VIDEO_ID.test(guide) && !SOCIAL_POST_ID.test(guide)) fail('invalid_video_id', 400, 'Choose a valid video.');
+        return json(await readerGuide(db, channels, guide));
+      }
+      const transcript = params.get('transcript');
       if (transcript !== null) {
         if (!VIDEO_ID.test(transcript) && !SOCIAL_POST_ID.test(transcript)) fail('invalid_video_id', 400, 'Choose a valid video.');
         return json(await readerTranscript(db, channels, transcript));

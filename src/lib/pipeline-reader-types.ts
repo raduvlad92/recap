@@ -5,6 +5,8 @@ import type { SourceMedia } from './types';
 export type PipelineAnalysisState = 'ready' | 'running' | 'waiting' | 'review' | 'empty';
 export interface PipelineReaderTakeaway { text: string; quote: string; startSeconds: number | null }
 export interface PipelineReaderKeyword { name: string; kind: string }
+export type PipelineGuideStatus = 'complete' | 'incomplete';
+export interface PipelineGuideStep { text: string; quote: string; startSeconds: number | null }
 export interface PipelineReaderVideo {
   videoId: string;
   channelId: string;
@@ -22,6 +24,7 @@ export interface PipelineReaderVideo {
   keywordState: PipelineAnalysisState;
   takeaways: PipelineReaderTakeaway[];
   keywords: PipelineReaderKeyword[];
+  guideStatus?: PipelineGuideStatus;
 }
 export interface PipelineReaderPage { enabled: boolean; videos: PipelineReaderVideo[] }
 export interface PipelineTranscript { videoId: string; segments: Array<{ start: number; text: string }> }

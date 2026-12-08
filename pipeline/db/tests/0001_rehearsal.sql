@@ -3,11 +3,11 @@
 \set ON_ERROR_STOP on
 set role service_role;
 
--- Seeds are present and everything starts off.
+-- The original comparison seeds and budgets are present.
 do $$ begin
-  assert (select count(*) from public.pipeline_services) = 6, 'six services';
-  assert (select count(*) from public.pipeline_services where enabled) = 0, 'all services start off';
-  assert (select sum(monthly_budget_usd) from public.pipeline_services) = 2.00, 'budgets total $2';
+  assert (select count(*) from public.pipeline_services where name <> 'guides') = 6, 'six comparison services';
+  assert (select count(*) from public.pipeline_services where name <> 'guides' and enabled) = 0, 'comparison services start off';
+  assert (select sum(monthly_budget_usd) from public.pipeline_services where name <> 'guides') = 2.00, 'comparison budgets total $2';
   assert (select count(*) from public.pipeline_channels) = 3, 'three pilot channels';
 end $$;
 
