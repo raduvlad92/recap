@@ -1,0 +1,124 @@
+import { afterEach, describe, expect, it } from 'vitest';
+import health from '../netlify/functions/health.mts';
+import { failingChecks, pipelineV2Health, resetPipelineV2HealthCache, type PipelineV2Facts } from '../netlify/functions/_shared/pipeline-v2-health';
+
+const NOW = Date.parse('2026-12-08T12:00:00Z');
+const ago = (minutes: number) => new Date(NOW - minutes * 60_000).toISOString();
+const CHANNEL = 'UC' + 'a'.repeat(22);
+
+function healthy(): PipelineV2Facts {
+  return {
+    services: ['discovery', 'transcripts', 'takeaways', 'keywords', 'checker', 'recap'].map(name => ({
+      name, enabled: true, monthly_budget_usd: ['discovery', 'recap'].includes(name) ? '0.0000' : '1.0000',
+    })),
+    channels: [{ channel_id: CHANNEL, last_checked_at: ago(10) }],
+    videos: [
+      { video_id: 'v1', is_short: false, discovered_at: ago(300) },
+      { video_id: 'v2', is_short: true, discovered_at: ago(300) },
+      { video_id: 'v3', is_short: false, discovered_at: ago(20) },
+    ],
+    transcripts: [{ video_id: 'v1', status: 'ready', ready_at: ago(240) }, { video_id: 'v2', status: 'short', ready_at: null }],
+    publishedTakeaways: new Set(['v1']), publishedKeywords: new Set(['v1']),
+    spend: [{ service: 'takeaways', usd: '0.40' }, { service: 'takeaways', usd: 0.3 }],
+    readers: [{
+      user_id: 'reader-1', settings: { timezone: 'Europe/London', deliveryTime: '07:00' },
+      sources: [{ id: 's1', platform: 'YouTube', url: `https://www.youtube.com/channel/${CHANNEL}` }], followed: ['s1'],
+    }],
+    recaps: [{ reader_id: 'reader-1', local_date: '2026-12-08' }],
+  };
+}
+
+describe('Pipeline v2 health checks', () => {
+  it('passes when every stage is on time', () => {
+    expect(failingChecks(healthy(), NOW)).toEqual([]);
+  });
+
+  it('names each failing stage', () => {
+    const facts = healthy();
+    facts.channels[0]!.last_checked_at = ago(45);
+    facts.transcripts = facts.transcripts.filter(t => t.video_id !== 'v1').concat({ video_id: 'v1', status: 'requested', ready_at: null });
+    expect(failingChecks(facts, NOW)).toEqual(['discovery', 'transcripts']);
+  });
+
+  it('fails takeaways and keywords for a ready video with nothing published', () => {
+    const facts = healthy();
+    facts.publishedTakeaways = new Set();
+    expect(failingChecks(facts, NOW)).toEqual(['takeaways']);
+    facts.publishedKeywords = new Set();
+    expect(failingChecks(facts, NOW)).toEqual(['takeaways', 'keywords']);
+  });
+
+  it('gives new videos time before judging them', () => {
+    const facts = healthy();
+    facts.transcripts[0]!.ready_at = ago(30);
+    facts.publishedTakeaways = new Set();
+    expect(failingChecks(facts, NOW)).toEqual([]);
+  });
+
+  it('fails the budget check when a paid service reaches its monthly budget', () => {
+    const facts = healthy();
+    facts.spend.push({ service: 'takeaways', usd: '0.30' });
+    expect(failingChecks(facts, NOW)).toEqual(['budget']);
+  });
+
+  it('fails the recap check when a due recap is missing, but not before its time', () => {
+    const facts = healthy();
+    facts.recaps = [];
+    expect(failingChecks(facts, NOW)).toEqual(['recap']);
+    facts.readers[0]!.settings = { timezone: 'Europe/London', deliveryTime: '11:50' };
+    expect(failingChecks(facts, NOW)).toEqual([]);
+    facts.readers[0]!.followed = [];
+    facts.readers[0]!.settings = { timezone: 'Europe/London', deliveryTime: '07:00' };
+    expect(failingChecks(facts, NOW)).toEqual([]);
+  });
+
+  it('fails a stage whose service is switched off', () => {
+    const facts = healthy();
+    facts.services.find(s => s.name === 'recap')!.enabled = false;
+    facts.services.find(s => s.name === 'checker')!.enabled = false;
+    expect(failingChecks(facts, NOW)).toEqual(['takeaways', 'keywords', 'recap']);
+  });
+});
+
+describe('pipelineV2Health', () => {
+  afterEach(() => resetPipelineV2HealthCache());
+
+  it('reports unavailable instead of throwing when the database cannot be read', async () => {
+    const broken = () => { throw new Error('no database'); };
+    const result = await pipelineV2Health({ now: () => NOW, db: broken as never });
+    expect(result).toEqual({ status: 'unavailable', failing: [], checkedAt: new Date(NOW).toISOString() });
+  });
+
+  it('reports only a status, check names and the time', async () => {
+    const table = (rows: unknown[]) => {
+      const query: Record<string, unknown> = {};
+      for (const method of ['select', 'eq', 'gte', 'limit', 'in']) query[method] = () => query;
+      query.then = (resolve: (value: unknown) => unknown) => resolve({ data: rows, error: null });
+      return query;
+    };
+    const facts = healthy();
+    const rows: Record<string, unknown[]> = {
+      pipeline_services: facts.services, pipeline_channels: facts.channels, pipeline_videos: facts.videos,
+      pipeline_spend: facts.spend, reader_workspaces: facts.readers, daily_briefings: [],
+      pipeline_transcripts: facts.transcripts,
+      pipeline_published_takeaways: [{ video_id: 'v1' }], pipeline_published_keywords: [{ video_id: 'v1' }],
+    };
+    const db = () => ({ from: (name: string) => table(rows[name] ?? []) });
+    const result = await pipelineV2Health({ now: () => NOW, db: db as never });
+    expect(result).toEqual({ status: 'failing', failing: ['recap'], checkedAt: new Date(NOW).toISOString() });
+  });
+});
+
+describe('/api/health', () => {
+  afterEach(() => resetPipelineV2HealthCache());
+
+  it('adds the Pipeline v2 section only when asked, and keeps answering without a database', async () => {
+    const plain = await (await health(new Request('https://recap.example/api/health'))).json();
+    expect(plain).not.toHaveProperty('pipelineV2');
+    const response = await health(new Request('https://recap.example/api/health?pipeline=v2'));
+    expect(response.status).toBe(200);
+    const body = await response.json();
+    expect(Object.keys(body.pipelineV2).sort()).toEqual(['checkedAt', 'failing', 'status']);
+    expect(['ok', 'failing', 'unavailable']).toContain(body.pipelineV2.status);
+  });
+});
