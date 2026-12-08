@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { JobContext } from '../../../shared/analysis';
+import { OpenRouterError } from '../../../shared/openrouter';
 import { extractGuide } from '../src/guides';
 
 const instructions = [
@@ -59,6 +60,21 @@ describe('step-by-step guide coverage', () => {
     expect(result.steps.map(step => step.text)).toEqual(instructions);
     expect(call.mock.calls.map(([request]) => request.schemaName))
       .toEqual(['guide_steps', 'guide_coverage', 'guide_steps', 'guide_coverage']);
+  });
+
+  it('retries a truncated coverage response once with room for the whole check', async () => {
+    let checks = 0;
+    const { job, call } = context(request => {
+      if (request.schemaName === 'guide_steps') return draft;
+      if (++checks === 1) throw new OpenRouterError('length', 'The answer hit the output limit');
+      return { status: 'complete', notes: '' };
+    });
+    const result = await extractGuide(source, job);
+    expect(result.steps.map(step => step.text)).toEqual(instructions);
+    const requests = call.mock.calls.map(([request]) => request);
+    expect(requests[2]).toMatchObject({ schemaName: 'guide_coverage', user: requests[1]!.user });
+    expect(requests[2]!.maxTokens).toBeGreaterThan(requests[1]!.maxTokens);
+    expect(job.ensureBudget).toHaveBeenCalledTimes(3);
   });
 
   it('checks Instagram caption instructions alongside media without inventing timestamps', async () => {
