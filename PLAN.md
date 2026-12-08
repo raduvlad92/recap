@@ -9,7 +9,7 @@
 
 ## Now
 
-- [ ] **MVP visual review.** Check the signed-in site at 1440 and 390 wide, fix anything that blocks or misleads a reader, then report "MVP done". Owner: PM MVP lane (took over 8 Dec, Speed Up thread idle).
+- Nothing in progress. Pick the next item below and put your thread name on it.
 
 ## Next (after MVP)
 
@@ -21,6 +21,7 @@
 - [ ] Email reminders: the Recap service sends the optional reminder at the reader's time. They are off for now.
 - [ ] Remove the old pipeline's remaining code: the workers in `netlify/functions`, their SQL functions and tests, and `scripts/flow9-readiness.mjs`.
 - [ ] Move Clerk to its production instance.
+- [ ] Account deletion: the Delete account button stays disabled because `ACCOUNT_LIFECYCLE_ENABLED` was never set (see docs/tech/ACCOUNT-LIFECYCLE-2026-11-07.md). Deleting recap history and exporting both work.
 
 ## Then
 
@@ -38,6 +39,7 @@
   - The jobs worker and its queues are deleted, and the website is one plain worker (#113).
   - Refresh buttons and `/api/collect` are gone, and all AI goes through OpenRouter (#115).
   - Database compacted from 376 MB to 323 MB.
+- **8 December, MVP done.** Signed-in review at 1440 and 390: 37 cards, recap with timestamped quotes, no sideways scrolling. Settings copy fixed (#117).
 - **8 December, spending.** The new pipeline's budgets total $5.90 a month. The AI services use OpenRouter key `therecap-prod`, capped at $5 a month.
 - **5 December, phases 0 to 2.**
   - The founder approved decisions 1 to 5, and all six services went live.
