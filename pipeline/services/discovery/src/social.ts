@@ -30,9 +30,10 @@ function channelUrl(id: string): string {
 
 export function socialInput(run: Pick<SocialRun, 'platform' | 'channel_ids' | 'since_at'>) {
   const urls = run.channel_ids.map(channelUrl);
+  const since = new Date(run.since_at).toISOString();
   return run.platform === 'instagram'
-    ? { username: urls, resultsLimit: POSTS_PER_SOURCE, skipPinnedPosts: true, onlyPostsNewerThan: run.since_at }
-    : { targetUrls: urls, maxPosts: POSTS_PER_SOURCE, postedLimitDate: run.since_at, includeQuotePosts: false, includeReposts: false, scrapeReactions: false, scrapeComments: false };
+    ? { username: urls, resultsLimit: POSTS_PER_SOURCE, skipPinnedPosts: true, onlyPostsNewerThan: since.slice(0, 10) }
+    : { targetUrls: urls, maxPosts: POSTS_PER_SOURCE, postedLimitDate: since, includeQuotePosts: false, includeReposts: false, scrapeReactions: false, scrapeComments: false };
 }
 
 export function socialRows(run: Pick<SocialRun, 'platform' | 'channel_ids' | 'since_at'>, items: unknown[], now: Date): SocialVideo[] {

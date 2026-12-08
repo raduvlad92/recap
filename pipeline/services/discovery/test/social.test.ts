@@ -3,7 +3,7 @@ import { parseMessage } from '../../../shared/types';
 import { socialInput, socialRows, wantedSocialChannels } from '../src/social';
 
 const now = new Date('2026-12-08T12:00:00Z');
-const since_at = '2026-12-06T12:00:00Z';
+const since_at = '2026-12-06T12:00:00.123+00:00';
 const caption = 'The new exhibit opens on Friday. Admission is free.';
 
 describe('public social discovery', () => {
@@ -23,7 +23,7 @@ describe('public social discovery', () => {
   it('accepts only recent, attributable Instagram captions and deduplicates aliases', () => {
     const run = { platform: 'instagram' as const, channel_ids: ['instagram:designstudio'], since_at };
     const row = { url: 'https://www.instagram.com/reel/ABC_123/?tracking=1', ownerUsername: 'DesignStudio', timestamp: '2026-12-08T10:00:00Z', caption };
-    expect(socialInput(run)).toMatchObject({ username: ['https://www.instagram.com/designstudio/'], resultsLimit: 3 });
+    expect(socialInput(run)).toMatchObject({ username: ['https://www.instagram.com/designstudio/'], resultsLimit: 3, onlyPostsNewerThan: '2026-12-06' });
     expect(socialRows(run, [
       { ...row, ownerUsername: 'someoneelse' }, { ...row, timestamp: '2026-12-05T10:00:00Z' }, { ...row, shortCode: 'different' },
       { ...row, url: 'https://instagram.com.evil.example/reel/ABC_123/' }, { ...row, caption: '' }, row,
@@ -35,7 +35,7 @@ describe('public social discovery', () => {
     const run = { platform: 'linkedin' as const, channel_ids: ['linkedin:in:reader', 'linkedin:company:design-studio'], since_at };
     const first = '7412345678901234567', second = '7412345678901234568';
     const row = { linkedinUrl: `https://www.linkedin.com/posts/reader_exhibit-activity-${first}-abcd/?tracking=1`, author: { linkedinUrl: 'https://linkedin.com/in/reader' }, postedAt: { date: '2026-12-08T11:00:00Z' }, content: caption };
-    expect(socialInput(run)).toMatchObject({ targetUrls: ['https://www.linkedin.com/in/reader/', 'https://www.linkedin.com/company/design-studio/'], includeReposts: false, scrapeComments: false });
+    expect(socialInput(run)).toMatchObject({ targetUrls: ['https://www.linkedin.com/in/reader/', 'https://www.linkedin.com/company/design-studio/'], includeReposts: false, scrapeComments: false, postedLimitDate: '2026-12-06T12:00:00.123Z' });
     const posts = socialRows(run, [row, { ...row, linkedinUrl: `https://www.linkedin.com/feed/update/urn:li:activity:${second}/`, author: { url: 'https://www.linkedin.com/company/design-studio/posts' } }], now);
     expect(posts.map(p => [p.channel_id, p.video_id, p.url])).toEqual([
       ['linkedin:in:reader', `linkedin:${first}`, `https://www.linkedin.com/feed/update/urn:li:activity:${first}/`],
