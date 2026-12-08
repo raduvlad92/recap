@@ -28,6 +28,16 @@ export function postgresStore(db: Db): RecapStore {
       `select=id,video_id,version,position,text,quote,start_seconds&${inList('video_id', ids)}&order=video_id,position`),
     keywords: ids => db.select<KeywordRow>('pipeline_published_keywords', `select=video_id,name,relevance&${inList('video_id', ids)}`),
     transcripts: ids => db.select<TranscriptRow>('pipeline_transcripts', `select=video_id,status,text_sha256&${inList('video_id', ids)}`),
+    postsWithoutDrafts: async ids => {
+      const takeaways = await loadService(db, 'takeaways');
+      const version = String(takeaways.settings.activeVersion ?? takeaways.settings.version ?? '');
+      const filter = `select=video_id&${inList('video_id', ids)}&${eq('version', version)}`;
+      const completed = await db.select<{ video_id: string }>('pipeline_analysis_runs', `${filter}&service=eq.takeaways&status=eq.done`);
+      if (!completed.length) return [];
+      const drafts = await db.select<{ video_id: string }>('pipeline_takeaways', filter);
+      const drafted = new Set(drafts.map(row => row.video_id));
+      return completed.map(row => row.video_id).filter(id => !drafted.has(id));
+    },
     verdicts: async ids => {
       const checker = await loadService(db, 'checker');
       const version = String(checker.settings.activeVersion ?? checker.settings.version ?? '');
