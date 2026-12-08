@@ -12,6 +12,7 @@ export function pipelineUpdate(video: PipelineReaderVideo, archived?: SourceUpda
   const pipeline = {
     version: 'v2' as const, instagramKind: video.instagramKind, transcript: video.transcript, takeawayState: video.takeawayState, keywordState: video.keywordState,
     takeaways: video.takeaways, keywords: video.keywords,
+    ...(video.guideStatus ? { guide: { videoId: video.videoId, status: video.guideStatus } } : {}),
   };
   const post = video.postText || video.instagramKind ? {
     summary: '', content: video.postText, contentKind: video.postText ? 'feed_text' as const : 'metadata_only' as const, format: 'post' as const,

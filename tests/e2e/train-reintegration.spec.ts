@@ -3,6 +3,7 @@ import { createDefaultWorkspace } from '../../src/lib/fixtures';
 import type { ContentReviewDetail, ContentReviewSummary, VideoReviewTarget } from '../../src/lib/content-review-types';
 import type { Creator, Source } from '../../src/lib/types';
 import type { PipelineReview } from '../../src/lib/pipeline-review-types';
+import type { PipelineReaderVideo } from '../../src/lib/pipeline-reader-types';
 
 async function expectNoOverflow(page: Page, selector: string) {
   await expect(page.locator(selector).first()).toBeVisible();
@@ -15,6 +16,51 @@ async function expectNoOverflow(page: Page, selector: string) {
 test.beforeEach(async ({ page, baseURL }) => {
   await page.route('**/*', route =>
     new URL(route.request().url()).origin === baseURL ? route.continue() : route.abort());
+});
+
+test('opens the full ordered guide separately from takeaways on a source card', async ({ page }) => {
+  const channelId = 'UC' + 'a'.repeat(22), sourceId = 'lamp-guides', videoId = 'aaaaaaaaaaa';
+  const video: PipelineReaderVideo = {
+    videoId, channelId, sourceId, title: 'Replace a lamp shade', url: 'https://www.youtube.com/watch?v=' + videoId,
+    publishedAt: new Date().toISOString(), isShort: false, transcript: 'ready',
+    takeawayState: 'ready', keywordState: 'ready', takeaways: [{ text: 'The shade can be replaced.', quote: 'Replace the shade.', startSeconds: 1 }],
+    keywords: [], guideStatus: 'complete',
+  };
+  const steps = ['Unplug the lamp.', 'Unscrew the collar.', 'Set the collar aside.', 'Lift the old shade off.', 'Fit the new shade.',
+    'Screw the collar back on.', 'Plug the lamp back in.', 'Check that the lampshade sits level.'];
+  await page.addInitScript(state => localStorage.setItem('therecap.workspace.v1.fixture-reader', JSON.stringify({
+    state, dirty: false, updatedAt: null,
+  })), {
+    ...createDefaultWorkspace(),
+    customSources: [{ id: sourceId, name: 'Lamp Guides', platform: 'YouTube', url: 'https://www.youtube.com/channel/' + channelId, creatorIds: [], status: 'ready' }],
+    followedSourceIds: [sourceId],
+    followScopes: [{ kind: 'source', id: sourceId }],
+  });
+  const requests: string[] = [];
+  await page.route(/\/api\/reader-videos(?:\?|$)/, route => {
+    const guideId = new URL(route.request().url()).searchParams.get('guide');
+    if (!guideId) return route.fulfill({ json: { enabled: true, videos: [video, {
+      ...video, title: 'Partial instructions', videoId: 'bbbbbbbbbbb', url: 'https://www.youtube.com/watch?v=bbbbbbbbbbb', guideStatus: 'incomplete',
+    }] } });
+    expect(route.request().headers().authorization).toBe('Bearer fixture-only');
+    requests.push(guideId);
+    return route.fulfill({ json: { steps: steps.map((text, index) => ({ text, quote: text, startSeconds: 5 * index })) } });
+  });
+  await page.goto('/?fixtureReader');
+  const card = page.getByRole('article').filter({ has: page.getByRole('heading', { name: video.title }) });
+  const guide = card.locator('details.step-by-step-guide');
+  await expect(card.getByText('The shade can be replaced.')).toBeVisible();
+  await expect(guide.locator('summary')).toHaveText('Step-by-step guide');
+  expect(requests).toEqual([]);
+  await guide.locator('summary').click();
+  await expect(guide.getByRole('listitem')).toHaveCount(steps.length);
+  await expect(guide.getByRole('listitem').last()).toContainText(steps.at(-1)!);
+  await expect(guide.getByRole('listitem').last().getByRole('link')).toHaveAttribute('href', video.url + '&t=35s');
+  const partial = page.getByRole('article').filter({ has: page.getByRole('heading', { name: 'Partial instructions' }) });
+  await partial.getByText('Step-by-step guide').click();
+  await expect(partial.getByText('We couldn’t verify every step from the imported source.')).toBeVisible();
+  expect(requests).toEqual([videoId]);
+  await expectNoOverflow(page, '.step-by-step-guide');
 });
 
 test('decides only displayed v2 items with cited evidence at the owner queue', async ({ page }) => {

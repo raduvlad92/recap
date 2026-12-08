@@ -1,4 +1,5 @@
 import { useReaderLanguage } from './ReaderLanguage';
+import { StepByStepGuide } from './StepByStepGuide';
 import { useMemo, type ReactNode } from 'react';
 import { ArrowUpRight, FileText, Play } from 'lucide-react';
 import type { SourceUpdate } from '../lib/types';
@@ -51,6 +52,7 @@ export function YouTubeCard({ update, channelName, channelIcon, date, actions, c
       <button className="update-title-button" onClick={onOpen}><h2>{update.title}</h2></button>
       <VideoTakeaways update={update} processing={processing} />
       <ContentProcessingStatus update={update} processing={processing} />
+      <StepByStepGuide update={update} />
       <div className="video-reading-links">
         {transcript && <button className="transcript-button" onClick={onTranscript}><FileText size={15} aria-hidden="true" />{t('fullTranscript')}<ArrowUpRight size={14} aria-hidden="true" /></button>}
         {isYouTubeUrl(update.url) && <a className="video-original-link" href={update.url} target="_blank" rel="noopener noreferrer">{t('watchOriginal')}<ArrowUpRight size={14} aria-hidden="true" /></a>}

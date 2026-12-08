@@ -29,6 +29,8 @@
 
 ## Done
 
+- **8 December, step-by-step guides (founder’s guide thread).** The guide check saves and displays the full sequence separately on the source card when the imported evidence supports it.
+
 - **8 December, Instagram media analysis (founder’s Instagram thread).** Verified reels, carousels and photos and replayed all 25 archive posts and one failed reel ([results](docs/evidence/2026-12-08-instagram-replay.md)). Oversized reels are processed in full (#128).
 
 - **8 December, public Instagram and LinkedIn posts.** Discovery checks followed profiles daily within its budget. Cards and recaps use checked findings with quotes and original post links (#122, #123).

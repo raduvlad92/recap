@@ -7,7 +7,7 @@ export default defineConfig({
   plugins: [react()],
   resolve: {
     alias: [{
-      find: /^(\.\/|\.\.\/)lib\/auth$/,
+      find: /^(?:\.\/auth|(?:\.\/|\.\.\/)lib\/auth)$/,
       replacement: fileURLToPath(new URL('./fixture-auth.ts', import.meta.url)),
     }],
   },

@@ -6,6 +6,7 @@ import type { Platform, SourcePostReference, SourceUpdate } from '../lib/types';
 import { PostMedia, UnavailablePostMedia } from './PostMedia';
 import { CardSourcePanel, CardImagePreview, TextPostPreview } from './CardSourcePanel';
 import { VideoTakeaways } from './YouTubeCard';
+import { StepByStepGuide } from './StepByStepGuide';
 import { VideoKeywordStrip } from './VideoKeywordStrip';
 import { usePipelineTranscript } from '../lib/pipeline-reader';
 import { getVideoKeywords } from '../lib/video';
@@ -93,6 +94,7 @@ export function SocialPostCard({ update, heading, channelName, channelIcon, date
       <h2 className="sr-only">{heading}</h2>
       <SocialPostContent update={update} playbackEnabled={playbackEnabled} includeMedia={false} />
       <VideoTakeaways update={update} />
+      <StepByStepGuide update={update} />
       <div className="social-post-links"><button onClick={onOpen}>{detailsLabel ?? t('details')}<Expand size={14} aria-hidden="true" /></button><a href={update.url} target="_blank" rel="noopener noreferrer">{originalLabel ?? t('original')}<ArrowUpRight size={14} aria-hidden="true" /></a></div>
       <div className="update-card-bottom"><div className="topic-pills">{topics}</div><span className="provenance provenance-live">{socialPostProvenance(update, locale)}</span></div>
       {getVideoKeywords(update).length > 0 && <VideoKeywordStrip keywords={getVideoKeywords(update)} timingBasis="none" />}
