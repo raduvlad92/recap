@@ -77,10 +77,10 @@ describe('safe provider transport error boundary and status-only 429 receipts',(
   const error=await createOpenRouterAnalysisGenerator(env(),factory)(request).catch(error=>error);
   expect(error.code).toBe('analysis_generation_failed');expect(error).not.toHaveProperty('rejection');expect(JSON.stringify(error)).not.toContain('private');
  });
- it('keeps direct-provider 429 visible without applying the OpenRouter receipt contract',async()=>{
-  const fetcher=vi.fn<typeof fetch>().mockResolvedValue(Response.json(errorBody,{status:429}));
-  const error=await createOpenAIAnalysisGenerator(env({CONTENT_ANALYSIS_ROUTE:'direct'}),options=>new OpenAI({...options,fetch:fetcher}))(request).catch(error=>error);
-  expect(error.code).toBe('analysis_provider_http_429');expect(error.rejection).toBeNull();expect(fetcher).toHaveBeenCalledTimes(1);
+ it('refuses the direct OpenAI route before any request (OpenRouter only)',()=>{
+  const fetcher=vi.fn<typeof fetch>();
+  expect(()=>createOpenAIAnalysisGenerator(env({CONTENT_ANALYSIS_ROUTE:'direct'}),options=>new OpenAI({...options,fetch:fetcher}))).toThrow('analysis_provider_not_verified');
+  expect(fetcher).not.toHaveBeenCalled();
  });
  it('sanitizes SDK network errors and never retries them',async()=>{
   const fetcher=vi.fn<typeof fetch>().mockRejectedValue(new Error('private synthetic network failure'));

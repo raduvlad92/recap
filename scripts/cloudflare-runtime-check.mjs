@@ -19,11 +19,11 @@ try {
   const health = await mf.dispatchFetch(origin + '/api/health');
   assert.equal(health.status, 200); const body = await health.json();
   assert.equal(body.hosting.release, release); assert.equal(body.hosting.provider, 'cloudflare'); assert.equal(body.pipeline, undefined); checks++;
-  for (const path of ['/api/admin', '/api/collect', '/api/keyword-learning', '/api/daily-briefings', '/api/reader-videos']) {
+  for (const path of ['/api/admin', '/api/keyword-learning', '/api/daily-briefings', '/api/reader-videos']) {
     const response = await mf.dispatchFetch(origin + path);
     assert.equal(response.status, 401, path); assert.equal(response.headers.get('cache-control'), 'no-store'); checks++;
   }
-  for (const path of ['/api/unknown', '/api/nested/path', '/api/migration-verification', '/.netlify/functions/keyword-learning-worker', '/.netlify/functions/social-collection-worker', '/.netlify/functions/hourly-collection']) {
+  for (const path of ['/api/unknown', '/api/collect', '/api/nested/path', '/api/migration-verification', '/.netlify/functions/keyword-learning-worker', '/.netlify/functions/social-collection-worker', '/.netlify/functions/hourly-collection']) {
     const response = await mf.dispatchFetch(origin + path);
     assert.equal(response.status, 404, path); assert.match(response.headers.get('content-type'), /json/); checks++;
   }

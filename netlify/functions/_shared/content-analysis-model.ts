@@ -251,41 +251,11 @@ export function createOpenRouterAnalysisGenerator(env:Env=runtimeEnv,factory:Ope
     upstreamInferenceUsd:charge(details?.upstream_inference_cost),upstreamPromptUsd:charge(details?.upstream_inference_prompt_cost),upstreamCompletionUsd:charge(details?.upstream_inference_completions_cost)}};
  };
 }
-/** Direct OpenAI uses the owner's existing server key. Optional gateway requires an exact verified injected URL. */
+/** The only analysis route is OpenRouter (AI inside apps = OpenRouter only). */
 export function createOpenAIAnalysisGenerator(env:Env=runtimeEnv,factory:OpenAIClientFactory=options=>new OpenAI(options)):AnalysisGenerator {
  if(env('CONTENT_ANALYSIS_ROUTE')==='openrouter')return createOpenRouterAnalysisGenerator(env,factory);
- const limits=analysisLimits(env),route=env('CONTENT_ANALYSIS_ROUTE')||'direct',key=env('OPENAI_API_KEY');
- if(!key?.trim())return analysisFailure('analysis_credentials_required');
- let client:Pick<OpenAI,'chat'>;
- if(route==='direct') {
-  const base=env('OPENAI_BASE_URL')||'https://api.openai.com/v1';
-  if(base.replace(/\/$/,'')!=='https://api.openai.com/v1')return analysisFailure('analysis_provider_not_verified');
-  client=factory({apiKey:key,baseURL:'https://api.openai.com/v1'});
- } else if(route==='netlify') {
-  const expected=env('CONTENT_ANALYSIS_GATEWAY_BASE_URL'),actual=env('OPENAI_BASE_URL');
-  if(!expected||expected!==actual||!env('NETLIFY_AI_GATEWAY_URL'))return analysisFailure('analysis_gateway_not_verified');
-  let host:URL;try{host=new URL(expected);}catch{return analysisFailure('analysis_gateway_not_verified');}
-  if(host.protocol!=='https:'||host.username||host.password||host.search||host.hash||!host.hostname.endsWith('.netlify.com'))return analysisFailure('analysis_gateway_not_verified');
-  client=factory(); // Official SDK consumes Netlify's injected provider credentials.
- } else return analysisFailure('analysis_provider_not_verified');
- return async request=>{
-  const effort=env('CONTENT_ANALYSIS_REASONING_EFFORT');
-  if(effort!==undefined&&!['none','low'].includes(effort))return analysisFailure('analysis_configuration_required');
-  const result=await client.chat.completions.create({model:limits.model,max_completion_tokens:request.maxOutputTokens,
-   ...(effort?{reasoning_effort:effort as 'none'|'low'}:{}),
-   messages:[{role:'system',content:request.system},{role:'user',content:request.prompt}],
-   response_format:{type:'json_schema',json_schema:{name:'content_analysis',strict:true,schema:request.schema}},store:false,
-  },{maxRetries:0,timeout:45000}).catch(error=>{throw safeProviderFailure(error,route);});
-  const choice=result.choices[0];
-  if(!choice||choice.finish_reason!=='stop'||choice.message.refusal||!choice.message.content)return analysisFailure('analysis_incomplete_generation');
-  let value:unknown;try{value=JSON.parse(choice.message.content);}catch{return analysisFailure('analysis_invalid_json');}
-  const details=result.usage?.prompt_tokens_details as ({cached_tokens?:number;cache_write_tokens?:number}|null|undefined);
-  const usage=result.usage?{inputTokens:result.usage.prompt_tokens,outputTokens:result.usage.completion_tokens,
-   // Missing cache accounting keeps the charge unknown; never infer it from text length.
-   cachedInputTokens:details?.cached_tokens,...(limits.cacheWriteApplies?{cacheWriteTokens:details?.cache_write_tokens}:{})}:undefined;
-  const actualUsd=usageUsd(usage,limits);
-  return {value,providerId:result.id,actualUsd,observedUsd:actualUsd,...(usage?{usage}:{})};
- };
+ analysisLimits(env); // Configuration errors keep their precedence over the route refusal.
+ return analysisFailure('analysis_provider_not_verified');
 }
 // Existing integration import remains valid; gateway is now optional within the factory.
 export const createGatewayGenerator=createOpenAIAnalysisGenerator;
