@@ -1,3 +1,5 @@
+import { POST_EVIDENCE_RULE, sourcePrompt } from '../../../shared/post-prompts';
+import { SOCIAL_POST_ID } from '../../../shared/source-ids';
 import { modelSettings, runJobs, type AnalysisStore, type JobContext, type JobOutcome } from '../../../shared/analysis';
 import { keywordRuleProblems } from '../../../shared/grounding';
 import { estimateCallUsd, type callJson } from '../../../shared/openrouter';
@@ -82,11 +84,13 @@ export async function extractKeywords(source: Source, videoId: string, version: 
   const settings = modelSettings(context.service, { model: 'anthropic/claude-haiku-5.5', input: 0.1, output: 0.5, maxTokens: 2500 });
   const max = numberSetting(context.service, 'maxKeywords', 15, 1, 30);
   const parts = splitParts(source.segments, settings.maxCharsPerCall);
-  const user = (part: readonly Segment[]) => `Title: ${source.title}\n\nTranscript segments:\n${renderSegments(part)}`;
-  const costs = parts.map(part => estimateCallUsd(keywordsSystem.length + user(part).length, settings.maxTokens, settings.inputUsdPerMillion, settings.outputUsdPerMillion));
+  const post = SOCIAL_POST_ID.test(videoId);
+  const system = sourcePrompt(keywordsSystem, videoId) + (post ? POST_EVIDENCE_RULE : '');
+  const user = (part: readonly Segment[]) => `Title: ${source.title}\n\n${post ? 'Public post text' : 'Transcript'} segments:\n${renderSegments(part)}`;
+  const costs = parts.map(part => estimateCallUsd(system.length + user(part).length, settings.maxTokens, settings.inputUsdPerMillion, settings.outputUsdPerMillion));
   await context.ensureBudget(costs.reduce((a, b) => a + b, 0));
   const answers = await Promise.all(parts.map((part, index) => context.call<unknown>({
-    model: settings.model, system: keywordsSystem, user: user(part), schemaName: 'keywords', schema: keywordsSchema,
+    model: settings.model, system, user: user(part), schemaName: 'keywords', schema: keywordsSchema,
     maxTokens: settings.maxTokens, ...(settings.reasoningEffort ? { reasoningEffort: settings.reasoningEffort } : {}),
   }, costs[index]!)));
   const rows = cleanKeywords(answers.map(a => a.value), source.segments, max).map(k => ({ ...k, video_id: videoId, version }));

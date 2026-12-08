@@ -32,6 +32,9 @@ export function VideoTakeaways({ update }: { update: SourceUpdate; processing?: 
   if (!points.length) return null;
   const renderPoint = (point: typeof points[number], index: number) => {
     const url = point.startSeconds === undefined ? null : getVideoTimestampUrl(update.url, point.startSeconds);
+    if (update.format === 'post' && point.quote) return <li key={index}>
+      <details><summary>{point.text}</summary><blockquote>{point.quote}</blockquote><a href={update.url} target="_blank" rel="noopener noreferrer">{t('openOriginalPost')}<ArrowUpRight size={13} aria-hidden="true" /></a></details>
+    </li>;
     return <li key={index} title={point.quote ? `“${point.quote.trim()}”` : undefined}>{url ? <a href={url} target="_blank" rel="noopener noreferrer" aria-label={t('watchAt', { text: point.text, time: formatTimestamp(point.startSeconds!) })}><span className="video-point-text">{point.text}</span>{' '}<span className="video-point-time">{formatTimestamp(point.startSeconds!)}</span></a> : <span>{point.text}</span>}</li>;
   };
   return <><ul className="video-highlights">{points.slice(0, 6).map(renderPoint)}</ul>{points.length > 6 && <details className="video-more-takeaways"><summary>{t('moreTakeaways', { count: points.length - 6 })}</summary><ul className="video-highlights">{points.slice(6).map(renderPoint)}</ul></details>}</>;

@@ -112,7 +112,7 @@ describe('runRecap', () => {
     expect(snapshot.coverage).toMatchObject({ followedSources: 4, checkedSources: 2, includedUpdates: 3, availableUpdates: 6, pendingReviewUpdates: 1, missingContentUpdates: 1 });
     expect(snapshot.coverage.sources.find(c => c.sourceId === 's-ltt')).toMatchObject({ state: 'blocked', reason: 'provider_channel_outside_scope' });
     expect(snapshot.notice).toContain('still being checked');
-    expect(snapshot.notice).toContain('1 video has no takeaway that passed the check');
+    expect(snapshot.notice).toContain('1 update has no takeaway that passed the check');
     expect(row.published_at).toBe('2026-12-08T07:03:00.000Z');
   });
 
@@ -151,7 +151,7 @@ describe('runRecap', () => {
     expect(status).toBe('ready');
     expect(snapshot.topics).toHaveLength(5);
     expect(snapshot.allUpdates.filter(u => u.state === 'available')).toHaveLength(2);
-    expect(snapshot.notice).toContain('2 more videos');
+    expect(snapshot.notice).toContain('2 more updates');
   });
 });
 
@@ -162,4 +162,20 @@ describe('pasted handle links', () => {
     expect(sourceChannelId({ url: 'https://youtube.com/@someone', youtubeChannelId: 'not-a-channel' })).toBeNull();
     expect(sourceChannelId({ url: 'https://www.youtube.com/channel/' + id })).toBe(id);
   });
+});
+
+it('uses the original social permalink and does not repeat a post in a late recap', async () => {
+  const id = 'instagram:abc_123', url = 'https://www.instagram.com/p/abc_123/';
+  const source = { id: 'ig', platform: 'Instagram', name: 'Studio', url: 'https://www.instagram.com/studio/' };
+  const input = {
+    readers: async () => [{ ...reader, sources: [source], followed: ['ig'] }],
+    channels: async () => [{ channel_id: 'instagram:studio', title: 'Studio', last_checked_at: '2026-12-08T06:45:00Z', last_check_status: 'ok' }],
+  };
+  const published = { ...video(id, 'instagram:studio', 'Exhibit', '2026-12-07T17:00:00Z'), url };
+  const { s, inserted } = store(input, { videos: [published], takeaways: [{ ...takeaway(1, id, 1, 'The exhibit opens Friday.'), start_seconds: null }] });
+  await runRecap({ store: s, now: () => new Date('2026-12-08T07:03:00Z') });
+  expect(inserted[0]?.snapshot.topics[0]?.points[0]?.citations[0]).toMatchObject({ url, evidenceQuote: 'quote 1' });
+  const next = store(input, { videos: [published], takeaways: [takeaway(1, id, 1, 'The exhibit opens Friday.')], included: [url] });
+  await runRecap({ store: next.s, now: () => new Date('2026-12-09T07:03:00Z') });
+  expect(next.inserted[0]?.snapshot.allUpdates).toEqual([]);
 });

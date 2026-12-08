@@ -1,3 +1,5 @@
+import { POST_EVIDENCE_RULE, sourcePrompt } from '../../../shared/post-prompts';
+import { SOCIAL_POST_ID } from '../../../shared/source-ids';
 import { modelSettings, runJobs, type AnalysisStore, type JobContext, type JobOutcome } from '../../../shared/analysis';
 import { estimateCallUsd, type callJson } from '../../../shared/openrouter';
 import { numberSetting, stringSetting } from '../../../shared/service';
@@ -9,7 +11,7 @@ export type { Source } from '../../../shared/types';
 
 export interface TakeawayRow {
   video_id: string; version: string; position: number; text: string;
-  segment_from: number; segment_to: number; quote: string; start_seconds: number;
+  segment_from: number; segment_to: number; quote: string; start_seconds: number | null;
 }
 
 export interface TakeawaysStore extends AnalysisStore {
@@ -152,23 +154,23 @@ export function validTakeaways(value: unknown, segments: readonly Segment[], max
   return out;
 }
 
-const userPrompt = (title: string, part: readonly Segment[]) => `Title: ${title}\n\nTranscript segments:\n${renderSegments(part)}`;
-
 export async function draftTakeaways(source: Source, videoId: string, version: string, context: JobContext, deps: TakeawaysDeps): Promise<JobOutcome> {
   const settings = modelSettings(context.service, { model: 'anthropic/claude-sonnet-5.5', input: 2, output: 10, maxTokens: 2500 });
   const max = numberSetting(context.service, 'maxTakeaways', 5, 1, 10);
   const useEvidence = stringSetting(context.service, 'promptVariant', 'evidence-v2', /^(cited-v1|evidence-v2)$/) === 'evidence-v2';
-  const system = (n: number) => useEvidence ? evidenceSystem(n) : takeawaysSystem(n);
+  const post = SOCIAL_POST_ID.test(videoId);
+  const system = (n: number) => sourcePrompt(useEvidence ? evidenceSystem(n) : takeawaysSystem(n), videoId) + (post ? POST_EVIDENCE_RULE : '');
+  const user = (part: readonly Segment[]) => `Title: ${source.title}\n\n${post ? 'Public post text' : 'Transcript'} segments:\n${renderSegments(part)}`;
   const schema = (n: number) => useEvidence ? evidenceSchema(n) : takeawaysSchema(n);
   const parts = splitParts(source.segments, settings.maxCharsPerCall);
   const perPart = parts.length > 1 ? Math.min(5, max) : max;
   const callCost = (chars: number, tokens: number) => estimateCallUsd(chars, tokens, settings.inputUsdPerMillion, settings.outputUsdPerMillion);
-  const partCosts = parts.map(part => callCost(system(perPart).length + userPrompt(source.title, part).length, settings.maxTokens));
+  const partCosts = parts.map(part => callCost(system(perPart).length + user(part).length, settings.maxTokens));
   const selectionCost = parts.length > 1 ? callCost(4_000 + parts.length * perPart * 700, 600) : 0;
   await context.ensureBudget(partCosts.reduce((a, b) => a + b, 0) + selectionCost);
 
   const answers = await Promise.all(parts.map((part, index) => context.call<unknown>({
-    model: settings.model, system: system(perPart), user: userPrompt(source.title, part),
+    model: settings.model, system: system(perPart), user: user(part),
     schemaName: 'takeaways', schema: schema(perPart), maxTokens: settings.maxTokens,
     ...(settings.reasoningEffort ? { reasoningEffort: settings.reasoningEffort } : {}),
   }, partCosts[index]!)));
@@ -184,7 +186,7 @@ export async function draftTakeaways(source: Source, videoId: string, version: s
   if (parts.length > 1 && candidates.length > max) {
     const list = candidates.map((c, i) => `${i + 1}. ${c.text}\n   Cited: ${quoteFor(source.segments, c.from, c.to)!.slice(0, 600)}`).join('\n');
     const pick = await context.call<{ choices?: unknown }>({
-      model: settings.model, system: selectionSystem(max), user: `Title: ${source.title}\n\nCandidates:\n${list}`,
+      model: settings.model, system: sourcePrompt(selectionSystem(max), videoId), user: `Title: ${source.title}\n\nCandidates:\n${list}`,
       schemaName: 'selection', schema: selectionSchema(max), maxTokens: 600,
     }, selectionCost);
     const chosen = Array.isArray(pick.value.choices)
@@ -194,7 +196,7 @@ export async function draftTakeaways(source: Source, videoId: string, version: s
   candidates = candidates.slice(0, max);
   const rows: TakeawayRow[] = candidates.map((c, index) => ({
     video_id: videoId, version, position: index + 1, text: c.text, segment_from: c.from, segment_to: c.to,
-    quote: quoteFor(source.segments, c.from, c.to)!, start_seconds: source.segments[c.from - 1]!.start,
+    quote: quoteFor(source.segments, c.from, c.to)!, start_seconds: post ? null : source.segments[c.from - 1]!.start,
   }));
   await deps.store.replaceTakeaways(videoId, version, rows);
   return {

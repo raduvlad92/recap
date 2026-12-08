@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useRecapAuth } from './auth';
 import type { PipelineReaderPage, PipelineReaderVideo, PipelineTranscript } from './pipeline-reader-types';
+import { socialPost } from '../../pipeline/shared/source-ids';
 import type { SourceUpdate } from './types';
 
 const youtubeId = (url: string): string | undefined => /[?&]v=([A-Za-z0-9_-]{11})(?:&|$)/.exec(url)?.[1] ?? /youtube\.com\/(?:shorts|live)\/([A-Za-z0-9_-]{11})/.exec(url)?.[1];
@@ -12,7 +13,13 @@ export function pipelineUpdate(video: PipelineReaderVideo, archived?: SourceUpda
     version: 'v2' as const, transcript: video.transcript, takeawayState: video.takeawayState, keywordState: video.keywordState,
     takeaways: video.takeaways, keywords: video.keywords,
   };
-  if (archived) return { ...archived, title: video.title || archived.title, pipeline };
+  const post = video.postText ? { summary: '', content: video.postText, contentKind: 'feed_text' as const, format: 'post' as const } : null;
+  if (archived) return { ...archived, title: video.title || archived.title, ...post, pipeline };
+  if (post) return {
+    id: 'v2-' + video.videoId, sourceId: video.sourceId, contributorIds: [], title: video.title, url: video.url,
+    publishedAt: video.publishedAt, topics: [], brands: [], sponsors: [], references: [], insights: [], isSample: false,
+    ...post, pipeline,
+  };
   return {
     id: 'v2-' + video.videoId, sourceId: video.sourceId, contributorIds: [], title: video.title, summary: '', url: video.url,
     publishedAt: video.publishedAt, format: 'video', topics: [], brands: [], sponsors: [], references: [], insights: [], isSample: false,
@@ -27,7 +34,8 @@ export function mergePipelineVideos(updates: SourceUpdate[], videos: PipelineRea
   const byKey = new Map(videos.map(video => [video.sourceId + '\n' + video.videoId, video]));
   const used = new Set<PipelineReaderVideo>();
   const merged = updates.map(update => {
-    const id = update.format === 'video' ? youtubeId(update.url) : undefined;
+    const id = socialPost('instagram', update.url)?.id ?? socialPost('linkedin', update.url)?.id
+      ?? (update.format === 'video' ? youtubeId(update.url) : undefined);
     const video = id ? byKey.get(update.sourceId + '\n' + id) : undefined;
     if (!video || used.has(video)) return update;
     used.add(video);

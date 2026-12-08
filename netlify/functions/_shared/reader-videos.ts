@@ -1,30 +1,23 @@
-/** Reader cards from Pipeline v2: the videos of the YouTube channels a reader
- * follows, with only the takeaways and keywords the checker published.
+/** Reader cards from Pipeline v2 for the channels a reader follows, with only the takeaways and keywords the checker published.
  * Pipeline tables are service-role only; this handler returns a reader's own subset. */
 import type { PipelineReaderPage, PipelineReaderVideo, PipelineTranscript } from '../../../src/lib/pipeline-reader-types';
+import { VIDEO_ID, SOCIAL_POST_ID, sourceChannel } from '../../../pipeline/shared/source-ids';
 import { database } from './admin-data';
 import { authenticate, CollectionError, errorResponse, json, runtimeEnv, type Env } from './security';
 
+export { youtubeChannelId as channelIdFromUrl } from '../../../pipeline/shared/source-ids';
+
 type DB = ReturnType<typeof database>;
-const VIDEO_ID = /^[A-Za-z0-9_-]{11}$/;
-const CHANNEL_URL = /^https:\/\/(?:www\.|m\.)?youtube\.com\/channel\/(UC[A-Za-z0-9_-]{22})(?:[/?#]|$)/;
 const MAX_VIDEOS = 150;
-const fail = (code: string, status = 502, message = 'Video takeaways are unavailable right now.'): never => { throw new CollectionError(status, code, message); };
+const fail = (code: string, status = 502, message = 'Takeaways are unavailable right now.'): never => { throw new CollectionError(status, code, message); };
 
-export function channelIdFromUrl(url: unknown): string | null {
-  return typeof url === 'string' ? CHANNEL_URL.exec(url.trim())?.[1] ?? null : null;
-}
-
-/** Followed YouTube sources by channel ID (the first followed source wins). */
 export function followedChannels(sources: unknown, followed: unknown): Map<string, string> {
   const ids = new Set(Array.isArray(followed) ? followed.filter((id): id is string => typeof id === 'string') : []);
   const result = new Map<string, string>();
   for (const source of Array.isArray(sources) ? sources : []) {
     if (!source || typeof source !== 'object') continue;
-    const { id, platform, url, youtubeChannelId } = source as Record<string, unknown>;
-    // A pasted handle link (/@name) carries the channel ID the website resolved for it.
-    const resolved = typeof youtubeChannelId === 'string' && /^UC[A-Za-z0-9_-]{22}$/.test(youtubeChannelId) ? youtubeChannelId : null;
-    const channel = platform === 'YouTube' && typeof id === 'string' && ids.has(id) ? channelIdFromUrl(url) ?? resolved : null;
+    const id = (source as Record<string, unknown>).id;
+    const channel = typeof id === 'string' && ids.has(id) ? sourceChannel(source) : null;
     if (channel && !result.has(channel)) result.set(channel, id as string);
   }
   return result;
@@ -43,7 +36,7 @@ async function rows<T>(query: PromiseLike<{ data: T[] | null; error: unknown }>)
   return data ?? [];
 }
 
-type VideoRow = { video_id: string; channel_id: string; title: string; url: string; published_at: string; is_short: boolean | null };
+type VideoRow = { video_id: string; channel_id: string; title: string; url: string; published_at: string; is_short: boolean | null; post_text: string | null };
 type TakeawayRow = { video_id: string; position: number; text: string; quote: string; start_seconds: number | string | null };
 type KeywordRow = { video_id: string; name: string; kind: string; relevance: number | string | null };
 type TranscriptRow = { video_id: string; status: string; duration_seconds: number | null };
@@ -53,7 +46,7 @@ export async function readerVideos(db: DB, channels: Map<string, string>): Promi
   const covered = (await rows<{ channel_id: string }>(db.from('pipeline_channels').select('channel_id').eq('enabled', true).in('channel_id', [...channels.keys()])))
     .map(row => row.channel_id);
   if (!covered.length) return [];
-  const videos = await rows<VideoRow>(db.from('pipeline_videos').select('video_id,channel_id,title,url,published_at,is_short')
+  const videos = await rows<VideoRow>(db.from('pipeline_videos').select('video_id,channel_id,title,url,published_at,is_short,post_text')
     .in('channel_id', covered).order('published_at', { ascending: false }).limit(MAX_VIDEOS));
   if (!videos.length) return [];
   const ids = videos.map(video => video.video_id);
@@ -77,7 +70,7 @@ export async function readerVideos(db: DB, channels: Map<string, string>): Promi
     const short = video.is_short === true || transcript?.status === 'short';
     return {
       videoId: video.video_id, channelId: video.channel_id, sourceId: channels.get(video.channel_id)!,
-      title: video.title, url: video.url, publishedAt: new Date(video.published_at).toISOString(), isShort: short,
+      title: video.title, url: video.url, ...(video.post_text ? { postText: video.post_text } : {}), publishedAt: new Date(video.published_at).toISOString(), isShort: short,
       duration: formatDuration(transcript?.duration_seconds),
       transcript: transcript?.status === 'ready' ? 'ready' : short ? 'short' : !transcript || transcript.status === 'requested' ? 'pending' : 'missing',
       takeawayState: short ? 'empty' : analysis('takeaway', videoTakeaways.length),
@@ -111,7 +104,7 @@ export function createReaderVideosHandler(overrides: Partial<{ env: Env; db: () 
       const channels = followedChannels(workspace.data?.sources, workspace.data?.followed);
       const transcript = new URL(request.url).searchParams.get('transcript');
       if (transcript !== null) {
-        if (!VIDEO_ID.test(transcript)) fail('invalid_video_id', 400, 'Choose a valid video.');
+        if (!VIDEO_ID.test(transcript) && !SOCIAL_POST_ID.test(transcript)) fail('invalid_video_id', 400, 'Choose a valid video.');
         return json(await readerTranscript(db, channels, transcript));
       }
       return json({ enabled: true, videos: channels.size ? await readerVideos(db, channels) : [] } satisfies PipelineReaderPage);

@@ -1,3 +1,5 @@
+import { POST_EVIDENCE_RULE, sourcePrompt } from '../../../shared/post-prompts';
+import { SOCIAL_POST_ID } from '../../../shared/source-ids';
 import { modelSettings, runJobs, type AnalysisStore, type Job, type JobContext, type JobOutcome } from '../../../shared/analysis';
 import { keywordRuleProblems, takeawayRules, type NamedElsewhere } from '../../../shared/grounding';
 import { estimateCallUsd, type callJson } from '../../../shared/openrouter';
@@ -64,15 +66,15 @@ const segmentText = (segments: readonly Segment[], n: number) => segments[n - 1]
 export interface VideoInfo { title: string; channel: string | null }
 
 export function takeawayPrompt(items: readonly TakeawayItem[], segments: readonly Segment[], info?: VideoInfo,
-  elsewhere: ReadonlyMap<number, readonly NamedElsewhere[]> = new Map()): string {
-  const header = info?.title ? `Video: ${info.title}${info.channel ? ` (channel: ${info.channel})` : ''}\n\n` : '';
+  elsewhere: ReadonlyMap<number, readonly NamedElsewhere[]> = new Map(), source = 'video'): string {
+  const header = info?.title ? `${source === 'post' ? 'Post' : 'Video'}: ${info.title}${info.channel ? ` (channel: ${info.channel})` : ''}\n\n` : '';
   return header + items.map((item, index) => [
     `Item ${index + 1}`,
     `Takeaway: ${item.text}`,
-    `Context before: ${segmentText(segments, item.segment_from - 1) || '(start of video)'}`,
+    `Context before: ${segmentText(segments, item.segment_from - 1) || `(start of ${source})`}`,
     `Cited text: ${item.quote}`,
-    `Context after: ${segmentText(segments, item.segment_to + 1) || '(end of video)'}`,
-    ...(elsewhere.get(item.id) ?? []).map(n => `Named elsewhere in the video: ${n.name} (segment ${n.segment}: "${n.snippet}")`),
+    `Context after: ${segmentText(segments, item.segment_to + 1) || `(end of ${source})`}`,
+    ...(elsewhere.get(item.id) ?? []).map(n => `Named elsewhere in the ${source}: ${n.name} (segment ${n.segment}: "${n.snippet}")`),
   ].join('\n')).join('\n\n');
 }
 
@@ -141,8 +143,9 @@ export async function checkDrafts(job: CheckJob, context: JobContext, deps: Chec
   }
   let model: string | null = null;
   if (toJudge.length) {
-    const system = job.kind === 'takeaways' ? takeawayCheckSystem : keywordCheckSystem;
-    const user = job.kind === 'takeaways' ? takeawayPrompt(toJudge as TakeawayItem[], segments, info, elsewhere) : keywordPrompt(toJudge as KeywordItem[], segments);
+    const system = sourcePrompt(job.kind === 'takeaways' ? takeawayCheckSystem : keywordCheckSystem, job.videoId)
+      + (SOCIAL_POST_ID.test(job.videoId) ? POST_EVIDENCE_RULE : '');
+    const user = job.kind === 'takeaways' ? takeawayPrompt(toJudge as TakeawayItem[], segments, info, elsewhere, SOCIAL_POST_ID.test(job.videoId) ? 'post' : 'video') : keywordPrompt(toJudge as KeywordItem[], segments);
     const estimate = estimateCallUsd(system.length + user.length, settings.maxTokens, settings.inputUsdPerMillion, settings.outputUsdPerMillion);
     await context.ensureBudget(estimate);
     const answer = await context.call<unknown>({

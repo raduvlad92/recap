@@ -1,3 +1,4 @@
+import { SOCIAL_POST_ID } from '../../../shared/source-ids';
 import { youtubeTranscriptInput, TERMINAL_RUN_STATUSES, type ApifyRun, type StartRun } from '../../../shared/apify';
 import { backoffMs, errorMessage, log, nextMonthStartIso } from '../../../shared/log';
 import { numberSetting, stringSetting, type BudgetCheck, type ServiceRow, type SpendEntry } from '../../../shared/service';
@@ -39,6 +40,7 @@ export interface ApifyClient {
 
 export interface TranscriptsDeps {
   store: TranscriptsStore;
+  preparePosts?: (ids: string[], now: Date) => Promise<string[]>;
   apify: ApifyClient;
   /** Sends to both the takeaways and the keywords inboxes. */
   send: (messages: PipelineMessage[]) => Promise<void>;
@@ -63,9 +65,13 @@ function settings(service: ServiceRow) {
 export async function requestTranscripts(deps: TranscriptsDeps, videoIds: string[]) {
   const service = await deps.store.service();
   if (!service.enabled) return { skipped: 'disabled' as const, runs: [] as string[] };
-  const ids = [...new Set(videoIds.filter(id => VIDEO_ID.test(id)))];
-  if (!ids.length) return { claimed: 0, runs: [] as string[] };
   const now = deps.now();
+  const postIds = [...new Set(videoIds.filter(id => SOCIAL_POST_ID.test(id)))];
+  const ids = [...new Set(videoIds.filter(id => VIDEO_ID.test(id)))];
+  // Public post text is already captured. No caption request or spend is needed.
+  const readyPosts = postIds.length && deps.preparePosts ? await deps.preparePosts(postIds, now) : [];
+  if (readyPosts.length) await deps.send(readyPosts.map(videoId => ({ v: 1, type: 'transcript.ready', videoId })));
+  if (!ids.length) return { claimed: 0, runs: [] as string[] };
   const claimed = await deps.store.claim(ids, now);
   const { actorId, build, perRun, price } = settings(service);
   const webhookUrl = settings(service).webhookUrl || deps.webhookUrl;

@@ -1,11 +1,13 @@
 /** Daily recap service: at each reader's chosen local time, writes one recap of
- * the published Pipeline v2 takeaways from the YouTube channels they follow.
+ * the published Pipeline v2 takeaways from the channels they follow.
  * Reads reader settings and follows; writes only `daily_briefings` rows. */
 import { errorMessage, log } from '../../../shared/log';
 import type { ServiceRow } from '../../../shared/service';
-import { CHANNEL_ID } from '../../../shared/types';
+import { SOCIAL_POST_ID, sourceChannel } from '../../../shared/source-ids';
 import { composeRecap, type RecapSettings, type RecapVideo, type SourceCoverage, type RecapStatus, type RecapSnapshot } from './compose';
 import { dueCycle, validDeliveryTime, validTimezone, type Cycle } from './cycle';
+
+export { youtubeChannelId as channelIdFromUrl, youtubeSourceChannel as sourceChannelId } from '../../../shared/source-ids';
 
 export interface ReaderRow {
   user_id: string;
@@ -50,17 +52,6 @@ const LATE_WINDOW_MS = 48 * 3_600_000;
 interface FollowedChannel { channelId: string; sourceId: string; sourceName: string }
 type Source = { id?: unknown; url?: unknown; name?: unknown; platform?: unknown; youtubeChannelId?: unknown };
 
-/** The channel of a followed YouTube source: from a /channel/ link, or the ID the website resolved for a pasted handle link. */
-export function sourceChannelId(source: Pick<Source, 'url'> & { youtubeChannelId?: unknown }): string | null {
-  return channelIdFromUrl(source.url) ?? (typeof source.youtubeChannelId === 'string' && CHANNEL_ID.test(source.youtubeChannelId) ? source.youtubeChannelId : null);
-}
-
-export function channelIdFromUrl(url: unknown): string | null {
-  if (typeof url !== 'string') return null;
-  const match = /^https:\/\/(?:www\.|m\.)?youtube\.com\/channel\/(UC[A-Za-z0-9_-]{22})(?:[/?#]|$)/.exec(url.trim());
-  return match && CHANNEL_ID.test(match[1]!) ? match[1]! : null;
-}
-
 export function readerSettings(value: unknown): RecapSettings | null {
   if (!value || typeof value !== 'object') return null;
   const s = value as Record<string, unknown>;
@@ -79,18 +70,18 @@ export function followedSources(reader: ReaderRow, pipelineChannels: Map<string,
   const all = (Array.isArray(reader.sources) ? reader.sources as Source[] : []).filter(source => source && typeof source.id === 'string' && followed.has(source.id));
   const channels: FollowedChannel[] = [];
   for (const source of all) {
-    const channelId = source.platform === 'YouTube' ? sourceChannelId(source) : null;
+    const channelId = sourceChannel(source);
     if (!channelId || !pipelineChannels.has(channelId) || channels.some(c => c.channelId === channelId)) continue;
-    channels.push({ channelId, sourceId: source.id as string, sourceName: typeof source.name === 'string' ? source.name.slice(0, 200) : pipelineChannels.get(channelId)?.title ?? 'YouTube' });
+    channels.push({ channelId, sourceId: source.id as string, sourceName: typeof source.name === 'string' ? source.name.slice(0, 200) : pipelineChannels.get(channelId)?.title ?? String(source.platform) });
   }
   return { all, channels };
 }
 
 export function coverage(all: Source[], pipelineChannels: Map<string, ChannelRow>): SourceCoverage[] {
   return all.map(source => {
-    const channel = source.platform === 'YouTube' ? pipelineChannels.get(sourceChannelId(source) ?? '') : undefined;
+    const channel = pipelineChannels.get(sourceChannel(source) ?? '');
     const base = { sourceId: String(source.id), sourceName: typeof source.name === 'string' ? source.name.slice(0, 200) : 'Source', platform: typeof source.platform === 'string' ? source.platform : 'Unknown' };
-    if (channel) return { ...base, state: channel.last_check_status === 'error' ? 'failed' : channel.last_checked_at ? 'checked' : 'unknown', checkedAt: channel.last_checked_at, reason: null };
+    if (channel) return { ...base, state: channel.last_check_status === 'error' ? 'failed' : channel.last_check_status === 'partial' ? 'partial' : channel.last_checked_at ? 'checked' : 'unknown', checkedAt: channel.last_checked_at, reason: null };
     return { ...base, state: 'blocked', checkedAt: null, reason: 'provider_channel_outside_scope' };
   });
 }
@@ -118,7 +109,7 @@ export async function buildVideos(store: RecapStore, readerId: string, channels:
   const [takeaways, keywords, transcripts, verdicts, includedUrls] = await Promise.all([
     store.takeaways(ids), store.keywords(ids), store.transcripts(ids), store.verdicts(ids), store.includedUrls(readerId, cycle.localDate),
   ]);
-  const alreadyIncluded = (videoId: string) => includedUrls.some(url => url.includes(videoId));
+  const alreadyIncluded = (row: VideoRow) => includedUrls.some(url => url === row.url || (!SOCIAL_POST_ID.test(row.video_id) && url.includes(row.video_id)));
   const videos: RecapVideo[] = [];
   for (const row of rows) {
     const transcript = transcripts.find(t => t.video_id === row.video_id);
@@ -126,7 +117,7 @@ export async function buildVideos(store: RecapStore, readerId: string, channels:
     const own = takeaways.filter(t => t.video_id === row.video_id);
     const inPeriod = Date.parse(row.published_at) > Date.parse(cycle.periodStart);
     // Earlier videos join only when they missed earlier recaps and are ready now.
-    if (!inPeriod && (!own.length || alreadyIncluded(row.video_id))) continue;
+    if (!inPeriod && (!own.length || alreadyIncluded(row))) continue;
     const channel = byChannel.get(row.channel_id)!;
     videos.push({
       videoId: row.video_id, sourceId: channel.sourceId, sourceName: channel.sourceName, title: row.title,
