@@ -44,8 +44,8 @@ The founder found the project far too slow and asked that it never become slow a
 ## How we build (decided 5 December 2026)
 
 - Collection and analysis are being rebuilt as independent services in `pipeline/`: Discovery, Transcripts, Takeaways, Keywords and Checker, then Daily recap. Each has its own queue, schedule, on/off switch, monthly budget and deployment, writes only its own tables, and processes each video once for all readers. Follow docs/pipeline/DESIGN.md.
-- Do not add features to the old pipeline (the collection and analysis code in netlify/functions/_shared, cloudflare/jobs.ts and their SQL functions). Change it only for security, data loss, or to keep the current pilot working until the switch.
-- Website deploys still run through the old release workflow until the old workers are retired. That is automatic, and nobody waits for it.
+- Do not add features to the old pipeline (the collection and analysis code in netlify/functions/_shared and its SQL functions). Change it only for security, data loss, or to keep the current pilot working until the switch.
+- The website worker (`therecap-web`) deploys on every push to main through `scripts/deploy-web.mjs`. The old jobs worker and its release machinery are retired.
 - Spending: hard limits at the providers (OpenRouter key, Apify account) plus each service's monthly budget in `pipeline_services`. Total monthly spending stays at $20 until the founder changes it. Record actual charges and mark estimates as estimates. No per-call holds or reservations in new code, and no new supplier subscriptions without the founder.
 - Pipeline database changes go in pipeline/db/migrations, are rehearsed with pipeline/db/rehearse.sh and applied with pipeline/db/apply.sh. Business rules live in TypeScript; SQL holds tables, constraints and small atomic claims.
 - `npm run check` in pipeline/ must pass. Before changing a model or prompt that readers see, compare versions on the labelled test set.
