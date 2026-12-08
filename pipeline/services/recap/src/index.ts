@@ -1,3 +1,4 @@
+import { sourceVersion } from '../../../shared/instagram-media';
 import { dbFromEnv, eq, inList, type Db } from '../../../shared/db';
 import { loadService } from '../../../shared/service';
 import type { BaseEnv } from '../../../shared/types';
@@ -23,26 +24,24 @@ export function postgresStore(db: Db): RecapStore {
         .map(u => u.url);
     },
     videos: (channelIds, afterIso, untilIso) => db.select<VideoRow>('pipeline_videos',
-      `select=video_id,channel_id,title,url,published_at,is_short&${inList('channel_id', channelIds)}&published_at=gt.${iso(afterIso)}&published_at=lte.${iso(untilIso)}&order=published_at.desc&limit=200`),
+      `select=video_id,channel_id,title,url,published_at,is_short,instagram_complete:instagram_media->complete&${inList('channel_id', channelIds)}&published_at=gt.${iso(afterIso)}&published_at=lte.${iso(untilIso)}&order=published_at.desc&limit=200`),
     takeaways: ids => db.select<TakeawayRow>('pipeline_published_takeaways',
       `select=id,video_id,version,position,text,quote,start_seconds&${inList('video_id', ids)}&order=video_id,position`),
     keywords: ids => db.select<KeywordRow>('pipeline_published_keywords', `select=video_id,name,relevance&${inList('video_id', ids)}`),
-    transcripts: ids => db.select<TranscriptRow>('pipeline_transcripts', `select=video_id,status,text_sha256&${inList('video_id', ids)}`),
+    transcripts: ids => db.select<TranscriptRow>('pipeline_transcripts', `select=video_id,status,text_sha256,instagram_evidence&${inList('video_id', ids)}`),
     postsWithoutDrafts: async ids => {
       const takeaways = await loadService(db, 'takeaways');
       const version = String(takeaways.settings.activeVersion ?? takeaways.settings.version ?? '');
-      const filter = `select=video_id&${inList('video_id', ids)}&${eq('version', version)}`;
-      const completed = await db.select<{ video_id: string }>('pipeline_analysis_runs', `${filter}&service=eq.takeaways&status=eq.done`);
+      if (!version) return [];
+      const versions = [...new Set(ids.map(id => sourceVersion(version, id)))];
+      const filter = `select=video_id,version&${inList('video_id', ids)}&${inList('version', versions)}`;
+      const completed = await db.select<{ video_id: string; version: string }>('pipeline_analysis_runs', `${filter}&service=eq.takeaways&status=eq.done`);
       if (!completed.length) return [];
-      const drafts = await db.select<{ video_id: string }>('pipeline_takeaways', filter);
-      const drafted = new Set(drafts.map(row => row.video_id));
-      return completed.map(row => row.video_id).filter(id => !drafted.has(id));
+      const drafts = await db.select<{ video_id: string; version: string }>('pipeline_takeaways', filter);
+      const drafted = new Set(drafts.filter(row => row.version === sourceVersion(version, row.video_id)).map(row => row.video_id));
+      return completed.filter(row => row.version === sourceVersion(version, row.video_id)).map(row => row.video_id).filter(id => !drafted.has(id));
     },
-    verdicts: async ids => {
-      const checker = await loadService(db, 'checker');
-      const version = String(checker.settings.activeVersion ?? checker.settings.version ?? '');
-      return db.select<VerdictRow>('pipeline_verdicts', `select=video_id,verdict,owner_decision&item_type=eq.takeaway&${eq('checker_version', version)}&${inList('video_id', ids)}`);
-    },
+    verdicts: ids => db.select<VerdictRow>('pipeline_current_verdicts', `select=video_id,verdict,owner_decision&item_type=eq.takeaway&${inList('video_id', ids)}`),
     generation: async readerId =>
       (await db.select<{ generation: string }>('daily_briefing_schedules', `select=generation&${eq('reader_id', readerId)}&limit=1`))[0]?.generation ?? null,
     insert: async (row: RecapRow) =>

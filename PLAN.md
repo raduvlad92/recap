@@ -29,6 +29,8 @@
 
 ## Done
 
+- **Instagram media analysis (Codex, founder’s Instagram thread).** Discovery captures media and revisits retained posts. The checked pipeline uses speech, visible text, and visual evidence.
+
 - **8 December, public Instagram and LinkedIn posts.** Discovery checks followed profiles daily within its budget. Cards and recaps use checked findings with quotes and original post links (#122, #123).
 - **8 December, readers on Pipeline v2.**
   - Cards and the Daily recap service read the new published items, and the switch is on (#110).

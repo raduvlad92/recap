@@ -1,3 +1,6 @@
+import type { MediaExtractor } from '../../../shared/instagram-extraction';
+import { INSTAGRAM_POST_ID } from '../../../shared/instagram-media';
+import { prepareInstagram } from './instagram';
 import { WorkerEntrypoint } from 'cloudflare:workers';
 import type { SocialPlatform } from '../../../shared/source-ids';
 import { getDatasetItems, getRun, startRun } from '../../../shared/apify';
@@ -10,6 +13,7 @@ import { processRun, requestTranscripts, sweep, webhookRunId, type RunRow, type 
 
 export interface Env extends BaseEnv {
   APIFY_TOKEN: string;
+  MEDIA_EXTRACTOR: MediaExtractor;
   WEBHOOK_URL?: string;
   TAKEAWAYS_QUEUE: Queue<PipelineMessage>;
   KEYWORDS_QUEUE: Queue<PipelineMessage>;
@@ -68,11 +72,15 @@ export function postgresStore(db: Db): TranscriptsStore {
 function deps(env: Env): TranscriptsDeps {
   const token = env.APIFY_TOKEN;
   const db = dbFromEnv(env);
+  const store = postgresStore(db);
   return {
-    store: postgresStore(db),
-    preparePosts: async (ids, now) => {
+    store,
+    preparePosts: async (ids, now, service) => {
+      const instagram = await prepareInstagram(db, store, env.MEDIA_EXTRACTOR, ids.filter(id => INSTAGRAM_POST_ID.test(id)), service, now);
+      const textIds = ids.filter(id => !INSTAGRAM_POST_ID.test(id));
+      if (!textIds.length) return instagram;
       const posts = await db.select<{ video_id: string; post_text: string }>('pipeline_videos',
-        `select=video_id,post_text&${inList('video_id', ids)}&post_text=not.is.null`);
+        `select=video_id,post_text&${inList('video_id', textIds)}&post_text=not.is.null`);
       const rows = await Promise.all(posts.map(async post => {
         const segments = (post.post_text.match(/\S+(?:[ \t]+\S+){0,45}/gu) ?? []).map((text, index) => ({ i: index + 1, start: 0, text }));
         const text = joinedText(segments);
@@ -82,7 +90,7 @@ function deps(env: Env): TranscriptsDeps {
         };
       }));
       const saved = await db.insert<{ video_id: string }>('pipeline_transcripts', rows, { onConflict: 'video_id', ignoreDuplicates: true });
-      return saved.map(row => row.video_id);
+      return [...instagram, ...saved.map(row => row.video_id)];
     },
     apify: {
       startRun: start => startRun({ ...start, token }),

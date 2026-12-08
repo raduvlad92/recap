@@ -10,10 +10,13 @@ const youtubeId = (url: string): string | undefined => /[?&]v=([A-Za-z0-9_-]{11}
  * its identity (saved and read-later marks) but shows the v2 results instead. */
 export function pipelineUpdate(video: PipelineReaderVideo, archived?: SourceUpdate): SourceUpdate {
   const pipeline = {
-    version: 'v2' as const, transcript: video.transcript, takeawayState: video.takeawayState, keywordState: video.keywordState,
+    version: 'v2' as const, instagramKind: video.instagramKind, transcript: video.transcript, takeawayState: video.takeawayState, keywordState: video.keywordState,
     takeaways: video.takeaways, keywords: video.keywords,
   };
-  const post = video.postText ? { summary: '', content: video.postText, contentKind: 'feed_text' as const, format: 'post' as const } : null;
+  const post = video.postText || video.instagramKind ? {
+    summary: '', content: video.postText, contentKind: video.postText ? 'feed_text' as const : 'metadata_only' as const, format: 'post' as const,
+    ...(video.instagramKind ? { media: video.media, image: video.media?.[0]?.previewUrl, coverage: undefined } : {}),
+  } : null;
   if (archived) return { ...archived, title: video.title || archived.title, ...post, pipeline };
   if (post) return {
     id: 'v2-' + video.videoId, sourceId: video.sourceId, contributorIds: [], title: video.title, url: video.url,
@@ -71,7 +74,9 @@ export function usePipelineVideos(followKey: string): PipelineReaderVideo[] | un
 
 export function usePipelineTranscript(update: SourceUpdate): { text: string; loading: boolean; failed: boolean } {
   const auth = useRecapAuth();
-  const videoId = update.pipeline?.transcript === 'ready' && !update.content ? youtubeId(update.url) : undefined;
+  const videoId = update.pipeline?.transcript === 'ready'
+    ? update.pipeline.instagramKind ? socialPost('instagram', update.url)?.id : !update.content ? youtubeId(update.url) : undefined
+    : undefined;
   const [state, setState] = useState<{ id?: string; text: string; failed: boolean }>({ text: '', failed: false });
   useEffect(() => {
     if (!videoId) return;
@@ -79,7 +84,7 @@ export function usePipelineTranscript(update: SourceUpdate): { text: string; loa
     setState({ id: videoId, text: '', failed: false });
     void (async () => {
       const token = await auth.getToken();
-      const response = await fetch('/api/reader-videos?transcript=' + videoId, { headers: { authorization: 'Bearer ' + token }, cache: 'no-store', signal: abort.signal });
+      const response = await fetch('/api/reader-videos?transcript=' + encodeURIComponent(videoId), { headers: { authorization: 'Bearer ' + token }, cache: 'no-store', signal: abort.signal });
       if (!response.ok) throw new Error('transcript');
       const data = await response.json() as PipelineTranscript;
       if (!abort.signal.aborted) setState({ id: videoId, text: data.segments.map(segment => segment.text).join('\n'), failed: false });
