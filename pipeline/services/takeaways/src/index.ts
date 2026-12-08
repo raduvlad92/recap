@@ -1,3 +1,6 @@
+import { WorkerEntrypoint } from 'cloudflare:workers';
+import { extractMedia, type MediaExtractor } from '../../../shared/instagram-extraction';
+import type { InstagramAsset } from '../../../shared/instagram-media';
 import { postgresAnalysisStore } from '../../../shared/analysis';
 import { dbFromEnv } from '../../../shared/db';
 import { errorMessage, log } from '../../../shared/log';
@@ -8,6 +11,11 @@ import { runTakeaways, sweepTakeaways, type TakeawaysDeps } from './takeaways';
 export interface Env extends BaseEnv {
   OPENROUTER_API_KEY: string;
   CHECKER_QUEUE: Queue<PipelineMessage>;
+}
+
+/** Internal access to the existing capped OpenRouter key, for media extraction only. */
+export class InstagramMediaAI extends WorkerEntrypoint<Env> implements MediaExtractor {
+  extract(assets: InstagramAsset[]) { return extractMedia(this.env.OPENROUTER_API_KEY, assets); }
 }
 
 function deps(env: Env): TakeawaysDeps {

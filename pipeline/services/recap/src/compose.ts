@@ -134,17 +134,17 @@ export function composeRecap(input: RecapInput): { status: RecapStatus; snapshot
   const more = withFindings.length - included.size;
   const nonePassed = input.videos.filter(video => !video.takeaways.length && video.checked === 'done' && video.content !== 'missing').length;
   const checked = input.sources.filter(source => source.state === 'checked').length;
-  const completedPosts = !pending && input.videos.some(video => SOCIAL_POST_ID.test(video.videoId) && video.checked === 'done');
+  const completedPosts = !pending && input.videos.some(video => SOCIAL_POST_ID.test(video.videoId) && (video.checked === 'done' || video.content === 'missing'));
   const status: RecapStatus = topics.length ? (pending || missing ? 'partial' : 'ready')
     : input.videos.length === 0 ? 'quiet' : completedPosts ? 'partial' : 'awaiting_review';
 
   const notice: string[] = [];
-  if (topics.length) notice.push('Each takeaway passed an independent check against its source text. Open a source to see the quote.');
+  if (topics.length) notice.push('Each takeaway passed an independent check against its source evidence. Open a source to see the quote.');
   if (status === 'quiet') notice.push('No new updates from the channels checked in this period.');
   if (more) notice.push(`${plural(more, 'more update', 'more updates')} with checked takeaways ${more === 1 ? 'is' : 'are'} listed under all updates.`);
   if (pending) notice.push(`${plural(pending, 'update is', 'updates are')} still being checked and will appear in a later recap.`);
   if (nonePassed) notice.push(`${plural(nonePassed, 'update has', 'updates have')} no takeaway that passed the check; ${nonePassed === 1 ? 'it is' : 'they are'} listed under all updates.`);
-  if (missing) notice.push(`${plural(missing, 'update has', 'updates have')} no usable source text.`);
+  if (missing) notice.push(`${plural(missing, 'update has', 'updates have')} no usable source content.`);
 
   return {
     status,

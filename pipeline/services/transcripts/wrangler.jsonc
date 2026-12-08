@@ -10,6 +10,7 @@
   "triggers": { "crons": ["*/5 * * * *"] },
   // The webhook URL lives in pipeline_services.settings.webhookUrl.
   "vars": { "SUPABASE_URL": "https://zlfdqzabsfndifxiqguo.supabase.co" },
+  "services": [{ "binding": "MEDIA_EXTRACTOR", "service": "recap-pipeline-takeaways", "entrypoint": "InstagramMediaAI" }],
   "queues": {
     "consumers": [{
       "queue": "pipeline-transcripts",

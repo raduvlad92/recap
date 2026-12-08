@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { parseMessage } from '../../../shared/types';
-import { settledUsage, socialInput, socialRows, wantedSocialChannels } from '../src/social';
+import { instagramMedia, settledUsage, socialInput, socialRows, wantedSocialChannels } from '../src/social';
 
 const now = new Date('2026-12-08T12:00:00Z');
 const since_at = '2026-12-06T12:00:00.123+00:00';
@@ -53,4 +53,21 @@ it('waits for the terminal provider charge to settle before treating it as actua
   expect(settledUsage(run, now)).toBeNull();
   expect(settledUsage({ ...run, usageTotalUsd: 0.00605 }, new Date('2026-12-08T12:10:00Z'))).toBe(0.00605);
   expect(settledUsage({ ...run, status: 'RUNNING', finishedAt: '2026-12-08T11:50:00Z' }, now)).toBeNull();
+});
+
+
+it('retains a captionless Instagram video and distinguishes a mixed carousel from preview images', () => {
+  const url = 'https://www.instagram.com/p/Mixed/';
+  const photo = 'https://photo.cdninstagram.com/slide.jpg';
+  const video = 'https://video.cdninstagram.com/slide.mp4';
+  const row = { url, ownerUsername: 'designstudio', timestamp: '2026-12-08T10:00:00Z' };
+  const run = { platform: 'instagram' as const, channel_ids: ['instagram:designstudio'], since_at };
+  expect(socialRows(run, [{ ...row, type: 'Video', videoUrl: video, displayUrl: photo, videoDuration: 30 }], now)).toEqual([
+    expect.objectContaining({ post_text: '', instagram_media: { kind: 'video', complete: true, assets: [{ type: 'video', url: video, previewUrl: photo, durationSeconds: 30 }] } }),
+  ]);
+  const childPosts = [{ type: 'Image', displayUrl: photo }, { type: 'Video', videoUrl: video, displayUrl: photo }];
+  expect(instagramMedia({ type: 'Sidecar', childPosts, images: [photo, photo] }, url)).toEqual({
+    kind: 'carousel', complete: true, assets: [{ type: 'image', url: photo }, { type: 'video', url: video, previewUrl: photo }],
+  });
+  expect(instagramMedia({ type: 'Sidecar', childPosts: [childPosts[0], { type: 'Video', displayUrl: photo }], images: [photo, photo] }, url)).toMatchObject({ complete: false });
 });

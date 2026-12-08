@@ -1,4 +1,5 @@
-import { POST_EVIDENCE_RULE, sourcePrompt } from '../../../shared/post-prompts';
+import { INSTAGRAM_POST_ID } from '../../../shared/instagram-media';
+import { postEvidenceRule, sourcePrompt } from '../../../shared/post-prompts';
 import { SOCIAL_POST_ID } from '../../../shared/source-ids';
 import { modelSettings, runJobs, type AnalysisStore, type Job, type JobContext, type JobOutcome } from '../../../shared/analysis';
 import { keywordRuleProblems, takeawayRules, type NamedElsewhere } from '../../../shared/grounding';
@@ -144,7 +145,7 @@ export async function checkDrafts(job: CheckJob, context: JobContext, deps: Chec
   let model: string | null = null;
   if (toJudge.length) {
     const system = sourcePrompt(job.kind === 'takeaways' ? takeawayCheckSystem : keywordCheckSystem, job.videoId)
-      + (SOCIAL_POST_ID.test(job.videoId) ? POST_EVIDENCE_RULE : '');
+      + postEvidenceRule(job.videoId);
     const user = job.kind === 'takeaways' ? takeawayPrompt(toJudge as TakeawayItem[], segments, info, elsewhere, SOCIAL_POST_ID.test(job.videoId) ? 'post' : 'video') : keywordPrompt(toJudge as KeywordItem[], segments);
     const estimate = estimateCallUsd(system.length + user.length, settings.maxTokens, settings.inputUsdPerMillion, settings.outputUsdPerMillion);
     await context.ensureBudget(estimate);
@@ -172,8 +173,8 @@ export async function runChecks(deps: CheckerDeps, drafts: Array<{ videoId: stri
   return runJobs<CheckJob>({
     name: 'checker', store: deps.store, apiKey: deps.apiKey, now: deps.now,
     ...(deps.callJson ? { callJson: deps.callJson } : {}),
-    jobs: drafts.filter(d => VERSION.test(d.version)).map(d => checkJob(checkerVersion, d.videoId, d.kind, d.version)),
-    work: async (job, context) => only && !only.includes(job.draftVersion)
+    jobs: drafts.filter(d => VERSION.test(d.version) && (!INSTAGRAM_POST_ID.test(d.videoId) || d.version.endsWith(':ig1'))).map(d => checkJob(checkerVersion, d.videoId, d.kind, d.version)),
+    work: async (job, context) => only && !only.includes(INSTAGRAM_POST_ID.test(job.videoId) ? job.draftVersion.slice(0, -4) : job.draftVersion)
       ? { model: null, note: `skipped: ${job.draftVersion} is not in onlyDraftVersions`, status: 'skipped' as const }
       : checkDrafts(job, context, deps),
   });

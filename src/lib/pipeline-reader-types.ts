@@ -1,3 +1,6 @@
+import type { InstagramMedia } from '../../pipeline/shared/instagram-media';
+import type { SourceMedia } from './types';
+
 /** Reader-facing Pipeline v2 results (GET /api/reader-videos). Only published items. */
 export type PipelineAnalysisState = 'ready' | 'running' | 'waiting' | 'review' | 'empty';
 export interface PipelineReaderTakeaway { text: string; quote: string; startSeconds: number | null }
@@ -12,6 +15,8 @@ export interface PipelineReaderVideo {
   isShort: boolean;
   duration?: string;
   postText?: string;
+  instagramKind?: InstagramMedia['kind'];
+  media?: SourceMedia[];
   transcript: 'ready' | 'pending' | 'missing' | 'short';
   takeawayState: PipelineAnalysisState;
   keywordState: PipelineAnalysisState;

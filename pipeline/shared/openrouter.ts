@@ -9,11 +9,15 @@ export class OpenRouterError extends Error {
   get budgetStop(): boolean { return this.code === 'http_402'; }
 }
 
+export type InputPart = { type: 'text'; text: string }
+  | { type: 'image_url'; image_url: { url: string } }
+  | { type: 'video_url'; video_url: { url: string } };
+
 export interface JsonCall {
   apiKey: string;
   model: string;
   system: string;
-  user: string;
+  user: string | InputPart[];
   schemaName: string;
   schema: Record<string, unknown>;
   maxTokens: number;

@@ -176,3 +176,17 @@ describe('shared post media rendering', () => {
     expect(html).not.toContain('<video');
   });
 });
+
+it('renders an analyzed captionless Instagram video with a player and checked findings', () => {
+  const update: SourceUpdate = { ...post, url: 'https://www.instagram.com/p/Synthetic/', content: undefined, contentKind: 'metadata_only', media: [video],
+    pipeline: { version: 'v2', instagramKind: 'video', transcript: 'ready', takeawayState: 'ready', keywordState: 'ready',
+      takeaways: [{ text: 'The exhibit opens Friday.', quote: 'Spoken: An exhibit opens Friday.', startSeconds: null }],
+      keywords: [{ name: 'exhibit', kind: 'topic' }] } };
+  const html = renderToStaticMarkup(createElement(SocialPostCard, { update, heading: 'Instagram video', channelName: 'Channel', channelIcon: 'C', date: 'Dec 8', platform: 'Instagram', onChannel: () => undefined, actions: null, topics: null, onOpen: () => undefined }));
+  expect(html).toContain('<video');
+  expect(html).toContain('The exhibit opens Friday.');
+  expect(html).toContain('Media evidence');
+  expect(html).not.toContain('Text post');
+  expect(markup(update, true)).toContain('<summary>Media evidence</summary>');
+  expect(socialPostProvenance({ ...update, pipeline: { ...update.pipeline!, transcript: 'missing' } })).toBe('Media analysis unavailable');
+});

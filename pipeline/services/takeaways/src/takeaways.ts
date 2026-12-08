@@ -1,4 +1,5 @@
-import { POST_EVIDENCE_RULE, sourcePrompt } from '../../../shared/post-prompts';
+import { sourceVersion } from '../../../shared/instagram-media';
+import { postEvidenceRule, sourcePrompt, evidenceLabel } from '../../../shared/post-prompts';
 import { SOCIAL_POST_ID } from '../../../shared/source-ids';
 import { modelSettings, runJobs, type AnalysisStore, type JobContext, type JobOutcome } from '../../../shared/analysis';
 import { estimateCallUsd, type callJson } from '../../../shared/openrouter';
@@ -159,8 +160,8 @@ export async function draftTakeaways(source: Source, videoId: string, version: s
   const max = numberSetting(context.service, 'maxTakeaways', 5, 1, 10);
   const useEvidence = stringSetting(context.service, 'promptVariant', 'evidence-v2', /^(cited-v1|evidence-v2)$/) === 'evidence-v2';
   const post = SOCIAL_POST_ID.test(videoId);
-  const system = (n: number) => sourcePrompt(useEvidence ? evidenceSystem(n) : takeawaysSystem(n), videoId) + (post ? POST_EVIDENCE_RULE : '');
-  const user = (part: readonly Segment[]) => `Title: ${source.title}\n\n${post ? 'Public post text' : 'Transcript'} segments:\n${renderSegments(part)}`;
+  const system = (n: number) => sourcePrompt(useEvidence ? evidenceSystem(n) : takeawaysSystem(n), videoId) + postEvidenceRule(videoId);
+  const user = (part: readonly Segment[]) => `Title: ${source.title}\n\n${evidenceLabel(videoId)} segments:\n${renderSegments(part)}`;
   const schema = (n: number) => useEvidence ? evidenceSchema(n) : takeawaysSchema(n);
   const parts = splitParts(source.segments, settings.maxCharsPerCall);
   const perPart = parts.length > 1 ? Math.min(5, max) : max;
@@ -214,7 +215,7 @@ export async function runTakeaways(deps: TakeawaysDeps, videoIds: string[]) {
   return runJobs({
     name: 'takeaways', store: deps.store, apiKey: deps.apiKey, now: deps.now,
     ...(deps.callJson ? { callJson: deps.callJson } : {}),
-    jobs: videoIds.map(videoId => ({ videoId, version })),
+    jobs: videoIds.map(videoId => ({ videoId, version: sourceVersion(version, videoId) })),
     ready: async job => {
       const source = await deps.store.source(job.videoId);
       if (source) sources.set(job.videoId, source);

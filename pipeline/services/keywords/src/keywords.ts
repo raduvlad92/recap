@@ -1,5 +1,5 @@
-import { POST_EVIDENCE_RULE, sourcePrompt } from '../../../shared/post-prompts';
-import { SOCIAL_POST_ID } from '../../../shared/source-ids';
+import { sourceVersion } from '../../../shared/instagram-media';
+import { postEvidenceRule, sourcePrompt, evidenceLabel } from '../../../shared/post-prompts';
 import { modelSettings, runJobs, type AnalysisStore, type JobContext, type JobOutcome } from '../../../shared/analysis';
 import { keywordRuleProblems } from '../../../shared/grounding';
 import { estimateCallUsd, type callJson } from '../../../shared/openrouter';
@@ -84,9 +84,8 @@ export async function extractKeywords(source: Source, videoId: string, version: 
   const settings = modelSettings(context.service, { model: 'anthropic/claude-haiku-5.5', input: 0.1, output: 0.5, maxTokens: 2500 });
   const max = numberSetting(context.service, 'maxKeywords', 15, 1, 30);
   const parts = splitParts(source.segments, settings.maxCharsPerCall);
-  const post = SOCIAL_POST_ID.test(videoId);
-  const system = sourcePrompt(keywordsSystem, videoId) + (post ? POST_EVIDENCE_RULE : '');
-  const user = (part: readonly Segment[]) => `Title: ${source.title}\n\n${post ? 'Public post text' : 'Transcript'} segments:\n${renderSegments(part)}`;
+  const system = sourcePrompt(keywordsSystem, videoId) + postEvidenceRule(videoId);
+  const user = (part: readonly Segment[]) => `Title: ${source.title}\n\n${evidenceLabel(videoId)} segments:\n${renderSegments(part)}`;
   const costs = parts.map(part => estimateCallUsd(system.length + user(part).length, settings.maxTokens, settings.inputUsdPerMillion, settings.outputUsdPerMillion));
   await context.ensureBudget(costs.reduce((a, b) => a + b, 0));
   const answers = await Promise.all(parts.map((part, index) => context.call<unknown>({
@@ -109,7 +108,7 @@ export async function runKeywords(deps: KeywordsDeps, videoIds: string[]) {
   return runJobs({
     name: 'keywords', store: deps.store, apiKey: deps.apiKey, now: deps.now,
     ...(deps.callJson ? { callJson: deps.callJson } : {}),
-    jobs: videoIds.map(videoId => ({ videoId, version })),
+    jobs: videoIds.map(videoId => ({ videoId, version: sourceVersion(version, videoId) })),
     ready: async job => {
       const source = await deps.store.source(job.videoId);
       if (source) sources.set(job.videoId, source);

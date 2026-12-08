@@ -1,3 +1,4 @@
+import { INSTAGRAM_POST_ID } from '../../../shared/instagram-media';
 /** Daily recap service: at each reader's chosen local time, writes one recap of
  * the published Pipeline v2 takeaways from the channels they follow.
  * Reads reader settings and follows; writes only `daily_briefings` rows. */
@@ -17,10 +18,10 @@ export interface ReaderRow {
   followed: unknown;
 }
 export interface ChannelRow { channel_id: string; title: string | null; last_checked_at: string | null; last_check_status: string | null }
-export interface VideoRow { video_id: string; channel_id: string; title: string; url: string; published_at: string; is_short: boolean | null }
+export interface VideoRow { video_id: string; channel_id: string; title: string; url: string; published_at: string; is_short: boolean | null; instagram_complete?: boolean | null }
 export interface TakeawayRow { id: number; video_id: string; version: string; position: number; text: string; quote: string; start_seconds: number | string | null }
 export interface KeywordRow { video_id: string; name: string; relevance: number | string | null }
-export interface TranscriptRow { video_id: string; status: string; text_sha256: string | null }
+export interface TranscriptRow { video_id: string; status: string; text_sha256: string | null; instagram_evidence?: boolean }
 export interface VerdictRow { video_id: string; verdict: string; owner_decision: string | null }
 export interface RecapRow {
   reader_id: string; local_date: string; period_start: string; cutoff_at: string; status: RecapStatus;
@@ -118,6 +119,9 @@ export async function buildVideos(store: RecapStore, readerId: string, channels:
   for (const row of rows) {
     const transcript = transcripts.find(t => t.video_id === row.video_id);
     if (transcript?.status === 'short') continue;
+    const instagram = INSTAGRAM_POST_ID.test(row.video_id);
+    const usable = transcript?.status === 'ready' && (!instagram || transcript.instagram_evidence);
+    const missing = (instagram && row.instagram_complete !== true) || !!transcript && ['no_captions', 'unavailable', 'failed'].includes(transcript.status);
     const own = takeaways.filter(t => t.video_id === row.video_id);
     const inPeriod = Date.parse(row.published_at) > Date.parse(cycle.periodStart);
     // Earlier videos join only when they missed earlier recaps and are ready now.
@@ -126,7 +130,7 @@ export async function buildVideos(store: RecapStore, readerId: string, channels:
     videos.push({
       videoId: row.video_id, sourceId: channel.sourceId, sourceName: channel.sourceName, title: row.title,
       url: row.url, publishedAt: new Date(row.published_at).toISOString(), late: !inPeriod,
-      content: transcript?.status === 'ready' ? 'ready' : transcript && ['no_captions', 'unavailable', 'failed'].includes(transcript.status) ? 'missing' : 'pending',
+      content: usable ? 'ready' : missing ? 'missing' : 'pending',
       textSha256: transcript?.text_sha256 ?? null,
       checked: empty.has(row.video_id) ? 'done' : checkState(verdicts.filter(v => v.video_id === row.video_id)),
       takeaways: own.map(t => ({ id: Number(t.id), version: t.version, position: t.position, text: t.text, quote: t.quote, startSeconds: t.start_seconds === null ? null : Number(t.start_seconds) })),

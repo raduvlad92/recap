@@ -1,3 +1,4 @@
+import { INSTAGRAM_POST_ID } from './instagram-media';
 import { eq, type Db } from './db';
 import { isSegmentArray } from './segments';
 import type { Segment } from './types';
@@ -5,13 +6,13 @@ import type { Segment } from './types';
 /** Shared read helpers for the analysis services' Postgres stores. */
 
 export async function readySegments(db: Db, videoId: string): Promise<Segment[] | null> {
-  const row = (await db.select<{ segments: unknown }>('pipeline_transcripts', `select=segments&${eq('video_id', videoId)}&status=eq.ready`))[0];
+  const row = (await db.select<{ segments: unknown }>('pipeline_transcripts', `select=segments&${eq('video_id', videoId)}&status=eq.ready${INSTAGRAM_POST_ID.test(videoId) ? '&instagram_evidence=eq.true' : ''}`))[0];
   return row && isSegmentArray(row.segments) ? row.segments : null;
 }
 
 export async function readySource(db: Db, videoId: string): Promise<{ title: string; segments: Segment[] } | null> {
   const row = (await db.select<{ segments: unknown; pipeline_videos: { title: string } | null }>('pipeline_transcripts',
-    `select=segments,pipeline_videos(title)&${eq('video_id', videoId)}&status=eq.ready`))[0];
+    `select=segments,pipeline_videos(title)&${eq('video_id', videoId)}&status=eq.ready${INSTAGRAM_POST_ID.test(videoId) ? '&instagram_evidence=eq.true' : ''}`))[0];
   if (!row || !isSegmentArray(row.segments)) return null;
   return { title: row.pipeline_videos?.title ?? 'Untitled video', segments: row.segments };
 }

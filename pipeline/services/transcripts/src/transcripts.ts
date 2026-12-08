@@ -40,7 +40,7 @@ export interface ApifyClient {
 
 export interface TranscriptsDeps {
   store: TranscriptsStore;
-  preparePosts?: (ids: string[], now: Date) => Promise<string[]>;
+  preparePosts?: (ids: string[], now: Date, service: ServiceRow) => Promise<string[]>;
   apify: ApifyClient;
   /** Sends to both the takeaways and the keywords inboxes. */
   send: (messages: PipelineMessage[]) => Promise<void>;
@@ -68,8 +68,10 @@ export async function requestTranscripts(deps: TranscriptsDeps, videoIds: string
   const now = deps.now();
   const postIds = [...new Set(videoIds.filter(id => SOCIAL_POST_ID.test(id)))];
   const ids = [...new Set(videoIds.filter(id => VIDEO_ID.test(id)))];
-  // Public post text is already captured. No caption request or spend is needed.
-  const readyPosts = postIds.length && deps.preparePosts ? await deps.preparePosts(postIds, now) : [];
+  const readyPosts = postIds.length && deps.preparePosts ? await deps.preparePosts(postIds, now, service).catch(error => {
+    log('transcripts', 'post_preparation_failed', { error: errorMessage(error) });
+    return [];
+  }) : [];
   if (readyPosts.length) await deps.send(readyPosts.map(videoId => ({ v: 1, type: 'transcript.ready', videoId })));
   if (!ids.length) return { claimed: 0, runs: [] as string[] };
   const claimed = await deps.store.claim(ids, now);
