@@ -188,3 +188,11 @@ describe('channels follow readers', () => {
     expect(await syncFollowedChannels(store, service({ followReaders: true, maxChannels: 1 }))).toEqual({ added: 1, enabled: 0, paused: 1 });
   });
 });
+
+describe('followed handle links', () => {
+  it('counts a pasted handle link through its resolved channel ID', () => {
+    const id = 'UC' + 'b'.repeat(22);
+    const readers = [{ sources: [{ id: 's1', platform: 'YouTube', url: 'https://youtube.com/@someone', youtubeChannelId: id }, { id: 's2', platform: 'YouTube', url: 'https://youtube.com/@unresolved' }], followed: ['s1', 's2'] }];
+    expect(followedChannelIds(readers)).toEqual([id]);
+  });
+});

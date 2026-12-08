@@ -224,7 +224,7 @@ export function sanitizeSettings(value: unknown): ReaderSettings {
 
 function sanitizeSource(value: unknown): Source | null {
   if (!object(value) || isFictionalSource(value) || typeof value.id !== 'string' || typeof value.url !== 'string' || !isPublicWebUrl(value.url) || !PLATFORMS.includes(value.platform as Platform)) return null;
-  return { id: value.id.slice(0, 200), name: typeof value.name === 'string' ? value.name.slice(0, 200) : value.url, url: value.url.slice(0, 2000), platform: value.platform as Platform, creatorIds: stringList(value.creatorIds, 30), status: ['pending', 'ready', 'failed', 'sample'].includes(value.status as string) ? value.status as Source['status'] : 'pending', ...(typeof value.description === 'string' ? { description: value.description.slice(0, 2000) } : {}), ...(typeof value.feedUrl === 'string' && isPublicWebUrl(value.feedUrl) ? { feedUrl: value.feedUrl.slice(0, 2000) } : {}), ...(typeof value.avatarUrl === 'string' && isPublicWebUrl(value.avatarUrl) ? { avatarUrl: value.avatarUrl.slice(0, 2000) } : {}) };
+  return { id: value.id.slice(0, 200), name: typeof value.name === 'string' ? value.name.slice(0, 200) : value.url, url: value.url.slice(0, 2000), platform: value.platform as Platform, creatorIds: stringList(value.creatorIds, 30), status: ['pending', 'ready', 'failed', 'sample'].includes(value.status as string) ? value.status as Source['status'] : 'pending', ...(typeof value.description === 'string' ? { description: value.description.slice(0, 2000) } : {}), ...(typeof value.feedUrl === 'string' && isPublicWebUrl(value.feedUrl) ? { feedUrl: value.feedUrl.slice(0, 2000) } : {}), ...(typeof value.avatarUrl === 'string' && isPublicWebUrl(value.avatarUrl) ? { avatarUrl: value.avatarUrl.slice(0, 2000) } : {}), ...(value.platform === 'YouTube' && typeof value.youtubeChannelId === 'string' && /^UC[A-Za-z0-9_-]{22}$/.test(value.youtubeChannelId) ? { youtubeChannelId: value.youtubeChannelId } : {}) };
 }
 
 function sanitizeCreator(value: unknown, sourceIds: Set<string>): Creator | null {
@@ -313,6 +313,7 @@ export function mergeCollection(state: WorkspaceState, result: CollectionResult)
   const importedUpdates = [...updates.values()].sort((a, b) => b.publishedAt.localeCompare(a.publishedAt));
   if (importedUpdates.length > 3000) throw new Error('This early version can store 3,000 collected updates. Export or reset the workspace before collecting more; nothing was silently removed.');
   const previousSource = state.customSources.find(item => item.id === source.id);
-  const updatedSource = { ...source, ...(!source.avatarUrl && previousSource?.avatarUrl ? { avatarUrl: previousSource.avatarUrl } : {}) };
+  const updatedSource = { ...source, ...(!source.avatarUrl && previousSource?.avatarUrl ? { avatarUrl: previousSource.avatarUrl } : {}),
+    ...(!source.youtubeChannelId && previousSource?.youtubeChannelId && previousSource.url === source.url ? { youtubeChannelId: previousSource.youtubeChannelId } : {}) };
   return { ...state, customSources: [...state.customSources.filter(item => item.id !== source.id), updatedSource], importedUpdates };
 }

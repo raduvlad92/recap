@@ -19,22 +19,33 @@ export function creatorImageUrl(creator: Creator, sources: Source[]): string | u
     ?? channels[0]?.avatarUrl;
 }
 
+const CHANNEL_LINK = /^https:\/\/(?:www\.|m\.)?youtube\.com\/channel\/UC[A-Za-z0-9_-]{22}(?:[/?#]|$)/;
+const CHANNEL_ID = /^UC[A-Za-z0-9_-]{22}$/;
+
+/** A pasted YouTube link (e.g. /@name) without the stable channel ID the pipeline needs. */
+export function needsChannelId(source: Source): boolean {
+  return source.platform === 'YouTube' && !source.youtubeChannelId && !CHANNEL_LINK.test(source.url.trim());
+}
+
 /** Enrich only the same saved channel; replies cannot replace its identity or state. */
 export function withSourceMetadata(state: WorkspaceState, source: Pick<Source, 'id' | 'url'>, metadata: SourceMetadata): WorkspaceState {
-  if (!isChannelImageUrl(metadata.avatarUrl)) return state;
   const current = state.customSources.find(item => item.id === source.id && item.url === source.url && item.platform === 'YouTube');
-  if (!current || current.avatarUrl) return state;
+  if (!current) return state;
+  const avatar = !current.avatarUrl && isChannelImageUrl(metadata.avatarUrl);
+  const channel = needsChannelId(current) && typeof metadata.channelId === 'string' && CHANNEL_ID.test(metadata.channelId);
+  if (!avatar && !channel) return state;
   let name = current.name;
-  try {
+  if (avatar) try {
     if (current.name === normalizeSourceUrl(current.url).name) name = metadata.name.trim().slice(0, 200) || current.name;
   } catch { /* Preserve existing operator names and legacy source identities. */ }
-  return { ...state, customSources: state.customSources.map(item => item === current ? { ...item, name, avatarUrl: metadata.avatarUrl } : item) };
+  return { ...state, customSources: state.customSources.map(item => item === current ? { ...item, name, ...(avatar ? { avatarUrl: metadata.avatarUrl } : {}), ...(channel ? { youtubeChannelId: metadata.channelId } : {}) } : item) };
 }
 
 export async function fetchSourceMetadata(source: Source, signal: AbortSignal): Promise<SourceMetadata> {
   const response = await fetch('/api/source-metadata?url=' + encodeURIComponent(source.url), { signal: AbortSignal.any([signal, AbortSignal.timeout(15000)]) });
   if (!response.ok) throw new Error('The channel image could not be loaded.');
   const { metadata } = await response.json();
-  if (!metadata || typeof metadata.name !== 'string' || !isChannelImageUrl(metadata.avatarUrl)) throw new Error('The channel did not provide a profile image.');
-  return { name: metadata.name.trim().slice(0, 200), avatarUrl: metadata.avatarUrl };
+  const channelId = typeof metadata?.channelId === 'string' && CHANNEL_ID.test(metadata.channelId) ? metadata.channelId : undefined;
+  if (!metadata || typeof metadata.name !== 'string' || (!isChannelImageUrl(metadata.avatarUrl) && !channelId)) throw new Error('The channel did not provide a profile image.');
+  return { name: metadata.name.trim().slice(0, 200), ...(isChannelImageUrl(metadata.avatarUrl) ? { avatarUrl: metadata.avatarUrl } : {}), ...(channelId ? { channelId } : {}) };
 }

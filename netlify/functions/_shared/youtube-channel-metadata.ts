@@ -6,7 +6,16 @@ import { XMLParser } from 'fast-xml-parser';
 import { isPublicAddress, publicHttpsUrl } from './security';
 import { hostRuntime } from './host-runtime';
 
-export interface YouTubeChannelMetadata { name: string; avatarUrl?: string }
+export interface YouTubeChannelMetadata { name: string; avatarUrl?: string; channelId?: string }
+const CHANNEL_ID = /^UC[A-Za-z0-9_-]{22}$/;
+
+/** The page's own stable channel ID (never a recommended channel's). */
+function ownChannelId(markup: string, metas: Map<string, string>, data: () => unknown): string | undefined {
+  const fromUrl = (value: string | undefined) => /^https:\/\/(?:www\.)?youtube\.com\/channel\/(UC[A-Za-z0-9_-]{22})\/?$/.exec(decodeHtml(value || ''))?.[1];
+  const canonical = /<link\b[^>]*rel=["']canonical["'][^>]*href=["']([^"']+)["']/i.exec(markup)?.[1];
+  const external = record(at(data(), 'metadata', 'channelMetadataRenderer')).externalId;
+  return [fromUrl(canonical), fromUrl(metas.get('og:url')), typeof external === 'string' ? external : undefined].find(id => !!id && CHANNEL_ID.test(id));
+}
 
 export class SourceMetadataError extends Error {
   constructor(public status: number, public code: string, message: string) { super(message); }
@@ -141,9 +150,12 @@ export function parseYouTubeChannelMetadata(html: string): YouTubeChannelMetadat
   const squareOg = !metas.has('og:image:width') || !metas.has('og:image:height') || metas.get('og:image:width') === metas.get('og:image:height');
   const ogAvatar = squareOg ? safeYouTubeAvatarUrl(decodeHtml(metas.get('og:image') || '')) : undefined;
   const preferredName = ogName || titleName;
-  if (channelProof && preferredName && ogAvatar) return { name: preferredName, avatarUrl: ogAvatar };
+  let parsed: unknown;
+  const lazyData = () => parsed ??= initialData(html);
+  const channelId = ownChannelId(markup, metas, lazyData);
+  if (channelProof && preferredName && ogAvatar) return { name: preferredName, avatarUrl: ogAvatar, ...(channelId ? { channelId } : {}) };
 
-  const data = initialData(html);
+  const data = lazyData();
   const metadata = record(at(data, 'metadata', 'channelMetadataRenderer'));
   const legacyHeader = record(at(data, 'header', 'c4TabbedHeaderRenderer'));
   const modernHeader = at(data, 'header', 'pageHeaderRenderer', 'content', 'pageHeaderViewModel');
@@ -153,7 +165,7 @@ export function parseYouTubeChannelMetadata(html: string): YouTubeChannelMetadat
   if (!name || !channelProof) throw unavailable();
   const avatarUrl = ogAvatar || avatarFromList(at(metadata, 'avatar', 'thumbnails')) || avatarFromList(at(legacyHeader, 'avatar', 'thumbnails')) ||
     avatarFromList(at(modernHeader, 'image', 'decoratedAvatarViewModel', 'avatar', 'avatarViewModel', 'image', 'sources'));
-  return { name, ...(avatarUrl ? { avatarUrl } : {}) };
+  return { name, ...(avatarUrl ? { avatarUrl } : {}), ...(channelId ? { channelId } : {}) };
 }
 
 /** One wall-clock deadline covers DNS, every redirect, headers and the body. */
@@ -286,7 +298,7 @@ export function createSourceMetadataHandler(dependencies: {
         }
         try { metadata = await work; } finally { if (pending.get(url) === work) pending.delete(url); }
         // The cache contains only these public fields, never caller headers/identity.
-        metadata = { name: metadata.name, ...(metadata.avatarUrl ? { avatarUrl: metadata.avatarUrl } : {}) };
+        metadata = { name: metadata.name, ...(metadata.avatarUrl ? { avatarUrl: metadata.avatarUrl } : {}), ...(metadata.channelId ? { channelId: metadata.channelId } : {}) };
         cache.set(url, { metadata, expires: now() + CACHE_TTL_MS });
         while (cache.size > MAX_CACHE_ENTRIES) cache.delete(cache.keys().next().value!);
       }

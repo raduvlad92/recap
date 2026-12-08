@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { ServiceRow } from '../../../shared/service';
 import { composeRecap, interestScore, interestWords, timestampUrl } from '../src/compose';
 import { dueCycle } from '../src/cycle';
-import { channelIdFromUrl, runRecap, type RecapRow, type RecapStore, type TakeawayRow, type VideoRow } from '../src/recap';
+import { channelIdFromUrl, sourceChannelId, runRecap, type RecapRow, type RecapStore, type TakeawayRow, type VideoRow } from '../src/recap';
 
 const TL = 'UCeeFfhMcJa1kjtfZAGskOCA';
 const GN = 'UChIs72whgZI9w6d6FhwGGHA';
@@ -152,5 +152,14 @@ describe('runRecap', () => {
     expect(snapshot.topics).toHaveLength(5);
     expect(snapshot.allUpdates.filter(u => u.state === 'available')).toHaveLength(2);
     expect(snapshot.notice).toContain('2 more videos');
+  });
+});
+
+describe('pasted handle links', () => {
+  it('uses the channel ID the website resolved for a handle link', () => {
+    const id = 'UC' + 'a'.repeat(22);
+    expect(sourceChannelId({ url: 'https://youtube.com/@someone', youtubeChannelId: id })).toBe(id);
+    expect(sourceChannelId({ url: 'https://youtube.com/@someone', youtubeChannelId: 'not-a-channel' })).toBeNull();
+    expect(sourceChannelId({ url: 'https://www.youtube.com/channel/' + id })).toBe(id);
   });
 });

@@ -48,3 +48,11 @@ describe('Pipeline v2 reader cards', () => {
     expect(hasVideoTranscript(missing!)).toBe(false);
   });
 });
+
+describe('followed handle links', () => {
+  it('maps a pasted handle link through its resolved channel ID', () => {
+    const id = 'UC' + 'w'.repeat(22);
+    const map = followedChannels([{ id: 's1', platform: 'YouTube', url: 'https://youtube.com/@someone', youtubeChannelId: id }, { id: 's2', platform: 'YouTube', url: 'https://youtube.com/@unresolved' }], ['s1', 's2']);
+    expect([...map.entries()]).toEqual([[id, 's1']]);
+  });
+});

@@ -64,3 +64,19 @@ describe('metadata lookup client', () => {
     await expect(fetchSourceMetadata(source, new AbortController().signal)).rejects.toThrow('profile image');
   });
 });
+
+describe('pasted handle links get a stable channel ID', () => {
+  const id = 'UC' + 'y'.repeat(22);
+  it('stores the resolved channel ID once, even when the image is already known', () => {
+    const state = { ...createDefaultWorkspace(), customSources: [{ ...source, avatarUrl: avatar }] };
+    const next = withSourceMetadata(state, source, { name: 'New channel', channelId: id });
+    expect(next.customSources[0].youtubeChannelId).toBe(id);
+    expect(next.customSources[0].avatarUrl).toBe(avatar);
+    expect(withSourceMetadata(next, source, { name: 'New channel', channelId: 'UC' + 'z'.repeat(22) })).toBe(next);
+    expect(sanitizeWorkspace(next)?.customSources[0].youtubeChannelId).toBe(id);
+  });
+  it('ignores an invalid channel ID', () => {
+    const state = { ...createDefaultWorkspace(), customSources: [{ ...source, avatarUrl: avatar }] };
+    expect(withSourceMetadata(state, source, { name: 'New channel', channelId: 'bad' })).toBe(state);
+  });
+});

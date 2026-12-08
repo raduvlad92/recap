@@ -309,3 +309,15 @@ describe('public source metadata endpoint and modest channel cache', () => {
     expect((await handler(get())).status).toBe(200); expect(lookupMetadata).toHaveBeenCalledTimes(2);
   });
 });
+
+describe('stable channel ID for pasted handle links', () => {
+  const id = 'UC' + 'x'.repeat(22);
+  it('reads the page canonical channel link', () => {
+    const html = `<head><link rel="canonical" href="https://www.youtube.com/channel/${id}"><meta property="og:url" content="https://www.youtube.com/channel/${id}"><meta property="og:title" content="Lab"><meta property="og:image" content="${avatar}"><meta property="og:type" content="profile"></head>`;
+    expect(parseYouTubeChannelMetadata(html)).toEqual({ name: 'Lab', avatarUrl: avatar, channelId: id });
+  });
+  it('omits an ID that is not the page channel', () => {
+    const html = `<head><link rel="canonical" href="https://www.youtube.com/watch?v=abc"><meta property="og:title" content="Lab"><meta property="og:image" content="${avatar}"><meta property="og:type" content="profile"></head>`;
+    expect(parseYouTubeChannelMetadata(html)).toEqual({ name: 'Lab', avatarUrl: avatar });
+  });
+});

@@ -5,7 +5,7 @@ import { useRecapAuth } from './auth';
 import { createDefaultWorkspace, isFictionalUpdate, removeFictionalWorkspaceContent } from './fixtures';
 import { applyFollowToggle, followReasons as reasonsFor, mergeCollection, mergeWorkspaceUpdates, normalizeSourceUrl, resolveFollowedSources, removeSourceCollection, saveSourceCollection, sanitizeSettings, sanitizeArchivedUpdate, sanitizeWorkspace, scopesFor, sourceCounts as countSources, sourceIdForUrl, unique, withSourceShortsPreference } from './domain';
 import type { CollectionResult, ReaderSettings, Source, SourceUpdate, WorkspaceState } from './types';
-import { fetchSourceMetadata, withSourceMetadata } from './source-images';
+import { fetchSourceMetadata, needsChannelId, withSourceMetadata } from './source-images';
 import { mergeProcessingRefresh, processingChangePage, processingPollSince } from './processing-refresh';
 
 export type SaveStatus = 'loading' | 'local' | 'saving' | 'saved' | 'error' | 'conflict';
@@ -363,7 +363,8 @@ export function useWorkspace() {
   useEffect(() => {
     if (!isLoaded || sourceImageRequests.current.size) return;
     const keyFor = (source: Source) => JSON.stringify([owner, source.id, source.url]);
-    const source = state.customSources.find(item => item.platform === 'YouTube' && !item.avatarUrl && !attemptedSourceImages.current.has(keyFor(item)));
+    // Also resolve the stable channel ID of a pasted handle link, which Pipeline v2 needs to collect it.
+    const source = state.customSources.find(item => item.platform === 'YouTube' && (!item.avatarUrl || needsChannelId(item)) && !attemptedSourceImages.current.has(keyFor(item)));
     if (!source) return;
     const key = keyFor(source), controller = new AbortController(), current = generation.current;
     attemptedSourceImages.current.add(key); sourceImageRequests.current.set(key, controller);
