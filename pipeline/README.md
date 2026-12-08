@@ -44,6 +44,8 @@ update pipeline_services set settings = settings || '{"model": "openai/gpt-6.2-s
 update pipeline_services set settings = settings || '{"version": "tk2"}' where name = 'takeaways';
 -- Add a channel.
 insert into pipeline_channels (channel_id) values ('UC…');
+-- Or let readers' follows decide: Discovery adds followed YouTube channels and pauses unfollowed ones (cap: maxChannels).
+update pipeline_services set settings = settings || '{"followReaders": true, "maxChannels": 60}' where name = 'discovery';
 -- This month's spend per service.
 select service, sum(usd) from pipeline_spend where created_at >= date_trunc('month', now()) group by service;
 ```

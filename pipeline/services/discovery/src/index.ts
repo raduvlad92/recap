@@ -1,4 +1,4 @@
-import { dbFromEnv, eq, type Db } from '../../../shared/db';
+import { dbFromEnv, eq, inList, type Db } from '../../../shared/db';
 import { loadService } from '../../../shared/service';
 import type { BaseEnv, PipelineMessage } from '../../../shared/types';
 import { runDiscovery, type Channel, type DiscoveryStore, type VideoRow } from './discovery';
@@ -14,6 +14,10 @@ export function postgresStore(db: Db): DiscoveryStore {
     insertVideos: async (rows: VideoRow[]) =>
       (await db.insert<{ video_id: string }>('pipeline_videos', rows, { onConflict: 'video_id', ignoreDuplicates: true })).map(r => r.video_id),
     recordCheck: async (channelId, check) => { await db.update('pipeline_channels', eq('channel_id', channelId), { ...check }); },
+    readerFollows: () => db.select('reader_workspaces', 'select=sources:state->customSources,followed:state->followedSourceIds&limit=5000'),
+    allChannels: () => db.select('pipeline_channels', 'select=channel_id,enabled'),
+    addChannels: async ids => { await db.insert('pipeline_channels', ids.map(channel_id => ({ channel_id })), { onConflict: 'channel_id', ignoreDuplicates: true }); },
+    setEnabled: async (ids, enabled) => { await db.update('pipeline_channels', inList('channel_id', ids), { enabled }); },
   };
 }
 
