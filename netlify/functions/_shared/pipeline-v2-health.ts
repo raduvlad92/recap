@@ -1,0 +1,137 @@
+/** Pipeline v2 health for GET /api/health?pipeline=v2: one status and the names
+ * of the checks that fail. Public, so it carries no reader, video or spending
+ * detail. Reads are service-role and cached per isolate for five minutes. */
+import { database } from './admin-data';
+import { briefingCycle } from './daily-briefing';
+import { followedChannels } from './reader-videos';
+
+export type PipelineV2Check = 'discovery' | 'transcripts' | 'takeaways' | 'keywords' | 'budget' | 'recap';
+export const PIPELINE_V2_CHECKS: readonly PipelineV2Check[] = ['discovery', 'transcripts', 'takeaways', 'keywords', 'budget', 'recap'];
+
+export interface PipelineV2Health { status: 'ok' | 'failing' | 'unavailable'; failing: PipelineV2Check[]; checkedAt: string }
+
+export interface PipelineV2Facts {
+  services: Array<{ name: string; enabled: boolean; monthly_budget_usd: number | string }>;
+  /** Enabled channels only. */
+  channels: Array<{ channel_id: string; last_checked_at: string | null }>;
+  /** Videos discovered in the last 48 hours. */
+  videos: Array<{ video_id: string; is_short: boolean | null; discovered_at: string }>;
+  /** Transcripts of those videos. */
+  transcripts: Array<{ video_id: string; status: string; ready_at: string | null }>;
+  /** Video IDs with at least one published takeaway / keyword, among the ready ones. */
+  publishedTakeaways: Set<string>;
+  publishedKeywords: Set<string>;
+  /** Spend rows of the current UTC month. */
+  spend: Array<{ service: string; usd: number | string }>;
+  readers: Array<{ user_id: string; settings: unknown; sources: unknown; followed: unknown }>;
+  /** Recap rows of the last three local days. */
+  recaps: Array<{ reader_id: string; local_date: string }>;
+}
+
+const MINUTE = 60_000, HOUR = 60 * MINUTE;
+/** Discovery runs every 15 minutes. */
+const DISCOVERY_STALE = 30 * MINUTE;
+/** A new video should have a final transcript state within two hours. */
+const TRANSCRIPT_GRACE = 2 * HOUR;
+/** Takeaways, keywords and their check take minutes; an hour is generous. */
+const ANALYSIS_GRACE = HOUR;
+/** The recap service runs every five minutes. */
+const RECAP_GRACE = 15 * MINUTE;
+const FINAL_TRANSCRIPT = new Set(['ready', 'short', 'no_captions', 'unavailable']);
+
+/** The checks that fail, from facts read at `now`. Pure, so it is tested without a database. */
+export function failingChecks(facts: PipelineV2Facts, now: number): PipelineV2Check[] {
+  const failing = new Set<PipelineV2Check>();
+  const service = (name: string) => facts.services.find(s => s.name === name);
+  const at = (value: string | null | undefined) => value ? Date.parse(value) : NaN;
+
+  // Discovery ran in the last 30 minutes.
+  const lastChecked = Math.max(...facts.channels.map(c => at(c.last_checked_at)).filter(Number.isFinite), -Infinity);
+  if (!service('discovery')?.enabled || !facts.channels.length || now - lastChecked > DISCOVERY_STALE) failing.add('discovery');
+
+  // Every new, non-Short video reaches a final transcript state within two hours.
+  const transcripts = new Map(facts.transcripts.map(t => [t.video_id, t]));
+  const settled = facts.videos.filter(v => v.is_short !== true && now - at(v.discovered_at) > TRANSCRIPT_GRACE);
+  if (!service('transcripts')?.enabled || settled.some(v => !FINAL_TRANSCRIPT.has(transcripts.get(v.video_id)?.status ?? ''))) failing.add('transcripts');
+
+  // Every video whose transcript became ready in the last day (and over an hour ago) has published takeaways and keywords.
+  const analysed = facts.transcripts.filter(t => t.status === 'ready' && now - at(t.ready_at) > ANALYSIS_GRACE && now - at(t.ready_at) < 24 * HOUR);
+  const checker = service('checker')?.enabled;
+  if (!service('takeaways')?.enabled || !checker || analysed.some(t => !facts.publishedTakeaways.has(t.video_id))) failing.add('takeaways');
+  if (!service('keywords')?.enabled || !checker || analysed.some(t => !facts.publishedKeywords.has(t.video_id))) failing.add('keywords');
+
+  // No paid service has reached its monthly budget (a service stops there).
+  const spent = new Map<string, number>();
+  for (const row of facts.spend) spent.set(row.service, (spent.get(row.service) ?? 0) + Number(row.usd));
+  if (facts.services.some(s => Number(s.monthly_budget_usd) > 0 && (spent.get(s.name) ?? 0) >= Number(s.monthly_budget_usd))) failing.add('budget');
+
+  // Every reader who follows a collected channel has the recap that was due at least 15 minutes ago.
+  const collected = new Set(facts.channels.map(c => c.channel_id));
+  const recaps = new Set(facts.recaps.map(r => r.reader_id + '|' + r.local_date));
+  const missingRecap = facts.readers.some(reader => {
+    const settings = (reader.settings ?? {}) as { timezone?: unknown; deliveryTime?: unknown };
+    if (typeof settings.timezone !== 'string' || typeof settings.deliveryTime !== 'string') return false;
+    if (![...followedChannels(reader.sources, reader.followed).keys()].some(id => collected.has(id))) return false;
+    let cycle;
+    try { cycle = briefingCycle(now, settings.timezone, settings.deliveryTime); } catch { return false; }
+    return now - Date.parse(cycle.cutoffAt) > RECAP_GRACE && !recaps.has(reader.user_id + '|' + cycle.localDate);
+  });
+  if (!service('recap')?.enabled || missingRecap) failing.add('recap');
+
+  return PIPELINE_V2_CHECKS.filter(check => failing.has(check));
+}
+
+type DB = ReturnType<typeof database>;
+
+async function read<T>(query: PromiseLike<{ data: T[] | null; error: unknown }>): Promise<T[]> {
+  const { data, error } = await query;
+  if (error) throw new Error('pipeline health read failed');
+  return data ?? [];
+}
+
+export async function readPipelineV2Facts(db: DB, now: number): Promise<PipelineV2Facts> {
+  const since = (ms: number) => new Date(now - ms).toISOString();
+  const monthStart = new Date(Date.UTC(new Date(now).getUTCFullYear(), new Date(now).getUTCMonth(), 1)).toISOString();
+  const [services, channels, videos, spend, readers, recaps] = await Promise.all([
+    read<PipelineV2Facts['services'][number]>(db.from('pipeline_services').select('name,enabled,monthly_budget_usd')),
+    read<PipelineV2Facts['channels'][number]>(db.from('pipeline_channels').select('channel_id,last_checked_at').eq('enabled', true)),
+    read<PipelineV2Facts['videos'][number]>(db.from('pipeline_videos').select('video_id,is_short,discovered_at').gte('discovered_at', since(48 * HOUR)).limit(1000)),
+    read<PipelineV2Facts['spend'][number]>(db.from('pipeline_spend').select('service,usd').gte('created_at', monthStart).limit(10000)),
+    read<{ user_id: string; settings: unknown; sources: unknown; followed: unknown }>(db.from('reader_workspaces')
+      .select('user_id,settings:state->settings,sources:state->customSources,followed:state->followedSourceIds').limit(2000)),
+    read<PipelineV2Facts['recaps'][number]>(db.from('daily_briefings').select('reader_id,local_date')
+      .gte('local_date', new Date(now - 3 * 24 * HOUR).toISOString().slice(0, 10)).limit(10000)),
+  ]);
+  const transcripts = videos.length ? await read<PipelineV2Facts['transcripts'][number]>(db.from('pipeline_transcripts')
+    .select('video_id,status,ready_at').in('video_id', videos.map(v => v.video_id))) : [];
+  const ready = transcripts.filter(t => t.status === 'ready').map(t => t.video_id);
+  const [takeaways, keywords] = ready.length ? await Promise.all([
+    read<{ video_id: string }>(db.from('pipeline_published_takeaways').select('video_id').in('video_id', ready)),
+    read<{ video_id: string }>(db.from('pipeline_published_keywords').select('video_id').in('video_id', ready)),
+  ]) : [[], []];
+  return {
+    services, channels, videos, transcripts, spend, readers, recaps,
+    publishedTakeaways: new Set(takeaways.map(r => r.video_id)), publishedKeywords: new Set(keywords.map(r => r.video_id)),
+  };
+}
+
+let cached: { until: number; value: PipelineV2Health } | null = null;
+
+/** Never throws: a failed read reports "unavailable" so /api/health keeps answering. */
+export async function pipelineV2Health(options: { now?: () => number; db?: () => DB } = {}): Promise<PipelineV2Health> {
+  const now = (options.now ?? Date.now)();
+  if (cached && now < cached.until) return cached.value;
+  let value: PipelineV2Health, keep = 5 * MINUTE;
+  try {
+    const facts = await readPipelineV2Facts((options.db ?? database)(), now);
+    const failing = failingChecks(facts, now);
+    value = { status: failing.length ? 'failing' : 'ok', failing, checkedAt: new Date(now).toISOString() };
+  } catch {
+    value = { status: 'unavailable', failing: [], checkedAt: new Date(now).toISOString() };
+    keep = MINUTE;
+  }
+  cached = { until: now + keep, value };
+  return value;
+}
+
+export function resetPipelineV2HealthCache(): void { cached = null; }
