@@ -3,7 +3,8 @@ import { useMemo, type ReactNode } from 'react';
 import { ArrowUpRight, FileText, Play } from 'lucide-react';
 import type { SourceUpdate } from '../lib/types';
 import { Artwork } from './Artwork';
-import { formatTimestamp, getVideoHighlights, getVideoTimestampUrl, getVideoTranscript, getVideoKeywords, isYouTubeUrl } from '../lib/video';
+import { formatTimestamp, getVideoHighlights, getVideoTimestampUrl, getVideoTranscript, getVideoKeywords, hasVideoTranscript, isYouTubeUrl } from '../lib/video';
+import { usePipelineTranscript } from '../lib/pipeline-reader';
 import { getPublishedContentProcessing } from '../lib/content-processing';
 import type { ContentProcessing } from '../lib/processing-types';
 import { VideoKeywordStrip } from './VideoKeywordStrip';
@@ -31,7 +32,7 @@ export function VideoTakeaways({ update }: { update: SourceUpdate; processing?: 
   if (!points.length) return null;
   const renderPoint = (point: typeof points[number], index: number) => {
     const url = point.startSeconds === undefined ? null : getVideoTimestampUrl(update.url, point.startSeconds);
-    return <li key={index}>{url ? <a href={url} target="_blank" rel="noopener noreferrer" aria-label={t('watchAt', { text: point.text, time: formatTimestamp(point.startSeconds!) })}><span className="video-point-text">{point.text}</span>{' '}<span className="video-point-time">{formatTimestamp(point.startSeconds!)}</span></a> : <span>{point.text}</span>}</li>;
+    return <li key={index} title={point.quote ? `“${point.quote.trim()}”` : undefined}>{url ? <a href={url} target="_blank" rel="noopener noreferrer" aria-label={t('watchAt', { text: point.text, time: formatTimestamp(point.startSeconds!) })}><span className="video-point-text">{point.text}</span>{' '}<span className="video-point-time">{formatTimestamp(point.startSeconds!)}</span></a> : <span>{point.text}</span>}</li>;
   };
   return <><ul className="video-highlights">{points.slice(0, 6).map(renderPoint)}</ul>{points.length > 6 && <details className="video-more-takeaways"><summary>{t('moreTakeaways', { count: points.length - 6 })}</summary><ul className="video-highlights">{points.slice(6).map(renderPoint)}</ul></details>}</>;
 }
@@ -39,7 +40,7 @@ export function VideoTakeaways({ update }: { update: SourceUpdate; processing?: 
 export function YouTubeCard({ update, channelName, channelIcon, date, actions, compact, onChannel, onOpen, onTranscript, onKeyword }: Props) {
   const { t } = useReaderLanguage();
   const processing = useMemo(() => getPublishedContentProcessing(update), [update]);
-  const transcript = useMemo(() => getVideoTranscript(update), [update]);
+  const transcript = useMemo(() => hasVideoTranscript(update), [update]);
   const keywords = useMemo(() => getVideoKeywords(update), [update]);
   return <article className={`update-card youtube-card source-layout-card ${compact ? 'update-card-compact' : ''}`}>
     <CardSourcePanel name={channelName} avatar={channelIcon} date={date} publishedAt={update.publishedAt} platform="YouTube" actions={actions} onChannel={onChannel} preview={<button className="card-thumbnail" aria-label={[t('readDetailsNamed', { title: update.title }), update.duration].filter(Boolean).join(' ')} onClick={onOpen}><Artwork update={update} />{update.duration && <span className="duration-pill"><Play size={11} aria-hidden="true" />{update.duration}</span>}</button>} />
@@ -60,11 +61,13 @@ export function YouTubeCard({ update, channelName, channelIcon, date, actions, c
 
 export function VideoTranscript({ update }: { update: SourceUpdate }) {
   const { t } = useReaderLanguage();
-  const transcript = useMemo(() => getVideoTranscript(update), [update]);
+  const stored = useMemo(() => getVideoTranscript(update), [update]);
+  const loaded = usePipelineTranscript(update);
+  const transcript = stored || loaded.text;
   const processing = getPublishedContentProcessing(update);
   return <>
     <h3 className="transcript-title">{update.title}</h3>
     {transcript && processing.content === 'partial' && <p className="transcript-coverage">{t('transcriptCoverage')}</p>}
-    {transcript ? <div className="full-transcript">{transcript}</div> : <ContentProcessingStatus update={update} />}
+    {transcript ? <div className="full-transcript">{transcript}</div> : loaded.loading ? <p className="transcript-coverage">{t('loadingShort')}</p> : <ContentProcessingStatus update={update} />}
   </>;
 }

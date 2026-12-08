@@ -13,6 +13,7 @@ import events from '../netlify/functions/reminder-events.mts';
 import unsubscribe from '../netlify/functions/reminder-unsubscribe.mts';
 import metadata from '../netlify/functions/source-metadata.mts';
 import accountDeletion from '../netlify/functions/account-deletion.mts';
+import readerVideos from '../netlify/functions/reader-videos.mts';
 
 export type Handler = (request: Request) => Promise<Response>;
 export const handlers: Record<string, Handler> = {
@@ -21,6 +22,7 @@ export const handlers: Record<string, Handler> = {
   'daily-briefings': briefings, health, 'keyword-learning': learning,
   'keyword-production': production, 'keyword-recovery': recovery,
   'reminder-events': events, 'reminder-unsubscribe': unsubscribe, 'source-metadata': metadata,
+  'reader-videos': readerVideos,
 };
 export const limits: Record<string, number> = { admin: 90, catalogue: 120, collect: 40, 'collection-activity': 60, 'source-metadata': 40 };
 export function routeName(path: string): string | undefined {

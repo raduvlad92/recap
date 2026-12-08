@@ -9,6 +9,7 @@ Independent services that collect YouTube videos and turn them into checked take
 | Takeaways | `recap-pipeline-takeaways` | queue, every 10 min | up to five cited takeaways per video |
 | Keywords | `recap-pipeline-keywords` | queue, every 10 min | up to 15 verbatim keywords per video |
 | Checker | `recap-pipeline-checker` | queue, every 10 min | rules, then one independent AI check per video and kind |
+| Daily recap | `recap-pipeline-recap` | every 5 min | each reader's daily recap at their chosen local time, from published items |
 
 ## Work on it
 
@@ -25,7 +26,7 @@ npm run rehearse:db      # migrations and SQL checks on a throwaway local Postgr
 npx wrangler deploy -c services/<name>/wrangler.jsonc
 ```
 
-Nothing else pauses. Secrets are set once per Worker with `npx wrangler secret put <NAME> -c services/<name>/wrangler.jsonc`: `SUPABASE_SECRET_KEY` (the `recap_pipeline_v2` key) for all, `APIFY_TOKEN` for transcripts, `OPENROUTER_API_KEY` for takeaways, keywords and checker.
+Nothing else pauses. Secrets are set once per Worker with `npx wrangler secret put <NAME> -c services/<name>/wrangler.jsonc`: `SUPABASE_SECRET_KEY` (the `recap_pipeline_v2` key) for all, `APIFY_TOKEN` for transcripts, `OPENROUTER_API_KEY` for takeaways, keywords and checker. The recap service needs only `SUPABASE_SECRET_KEY`.
 
 ## Database changes
 

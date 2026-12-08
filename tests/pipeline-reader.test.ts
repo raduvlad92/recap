@@ -1,0 +1,50 @@
+import { describe, expect, it } from 'vitest';
+import { followedChannels, formatDuration } from '../netlify/functions/_shared/reader-videos';
+import { getPublishedContentProcessing } from '../src/lib/content-processing';
+import { mergePipelineVideos } from '../src/lib/pipeline-reader';
+import type { PipelineReaderVideo } from '../src/lib/pipeline-reader-types';
+import type { SourceUpdate } from '../src/lib/types';
+import { getVideoHighlights, getVideoKeywords, hasVideoTranscript } from '../src/lib/video';
+
+const TL = 'UCeeFfhMcJa1kjtfZAGskOCA';
+const video = (id: string, extra: Partial<PipelineReaderVideo> = {}): PipelineReaderVideo => ({
+  videoId: id, channelId: TL, sourceId: 's-tl', title: 'New title', url: `https://www.youtube.com/watch?v=${id}`, publishedAt: '2026-12-08T00:00:00.000Z',
+  isShort: false, duration: '00:05:00', transcript: 'ready', takeawayState: 'ready', keywordState: 'ready',
+  takeaways: [{ text: 'A checked point', quote: 'what they said', startSeconds: 42 }], keywords: [{ name: 'NVIDIA', kind: 'organization' }], ...extra,
+});
+const archived = (id: string): SourceUpdate => ({
+  id: 'hourly-1', sourceId: 's-tl', contributorIds: [], title: 'Old title', summary: '', url: `https://www.youtube.com/watch?v=${id}`, publishedAt: '2026-12-08T00:00:00.000Z',
+  format: 'video', topics: [], brands: [], sponsors: [], references: [], insights: [], isSample: false,
+  videoHighlights: [{ text: 'Old unchecked point' }],
+});
+
+describe('Pipeline v2 reader cards', () => {
+  it('maps only followed YouTube channel sources', () => {
+    const sources = [
+      { id: 's-tl', platform: 'YouTube', url: `https://www.youtube.com/channel/${TL}` },
+      { id: 's-dup', platform: 'YouTube', url: `https://www.youtube.com/channel/${TL}/videos` },
+      { id: 's-off', platform: 'YouTube', url: 'https://www.youtube.com/channel/UChIs72whgZI9w6d6FhwGGHA' },
+      { id: 's-x', platform: 'X', url: `https://www.youtube.com/channel/${TL}` },
+    ];
+    expect([...followedChannels(sources, ['s-tl', 's-dup', 's-x'])]).toEqual([[TL, 's-tl']]);
+    expect(formatDuration(3725)).toBe('01:02:05');
+  });
+
+  it('replaces an archived card’s results but keeps its identity, and adds new videos', () => {
+    const merged = mergePipelineVideos([archived('aaaaaaaaaaa')], [video('aaaaaaaaaaa'), video('bbbbbbbbbbb')]);
+    expect(merged.map(u => u.id)).toEqual(['hourly-1', 'v2-bbbbbbbbbbb']);
+    expect(getVideoHighlights(merged[0]!)).toEqual([{ text: 'A checked point', quote: 'what they said', startSeconds: 42 }]);
+    expect(getVideoKeywords(merged[1]!).map(k => k.label)).toEqual(['NVIDIA']);
+    expect(getPublishedContentProcessing(merged[1]!)).toMatchObject({ content: 'ready', recap: 'ready', keywords: 'ready' });
+    expect(hasVideoTranscript(merged[1]!)).toBe(true);
+    expect(mergePipelineVideos([archived('aaaaaaaaaaa')], undefined)[0]!.pipeline).toBeUndefined();
+  });
+
+  it('explains videos that are still being processed or have no transcript', () => {
+    const [running] = mergePipelineVideos([], [video('ccccccccccc', { takeaways: [], keywords: [], takeawayState: 'running', keywordState: 'running' })]);
+    expect(getPublishedContentProcessing(running!)).toMatchObject({ recap: 'running', keywords: 'running' });
+    const [missing] = mergePipelineVideos([], [video('ddddddddddd', { transcript: 'missing', takeaways: [], keywords: [], takeawayState: 'waiting', keywordState: 'waiting' })]);
+    expect(getPublishedContentProcessing(missing!)).toMatchObject({ content: 'unavailable', recap: 'unavailable' });
+    expect(hasVideoTranscript(missing!)).toBe(false);
+  });
+});

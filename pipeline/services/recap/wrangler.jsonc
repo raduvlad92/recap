@@ -1,0 +1,13 @@
+{
+  "$schema": "../../node_modules/wrangler/config-schema.json",
+  "name": "recap-pipeline-recap",
+  "main": "src/index.ts",
+  "account_id": "047c2c72488af1dfe1a83f4f9553c501",
+  "compatibility_date": "2026-11-04",
+  "workers_dev": false,
+  "preview_urls": false,
+  // Every 5 minutes: a recap is written within 5 minutes of each reader's chosen time.
+  "triggers": { "crons": ["*/5 * * * *"] },
+  "vars": { "SUPABASE_URL": "https://zlfdqzabsfndifxiqguo.supabase.co" },
+  "observability": { "enabled": true }
+}

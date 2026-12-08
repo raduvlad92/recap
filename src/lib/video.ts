@@ -1,7 +1,7 @@
 import type { SourceUpdate, VideoKeyword } from './types';
 import { contentHash, usableAnalysisContent, getKeywordContentHash, sanitizeKeywordApprovals } from './content-processing';
 
-export type VideoHighlight = { text: string; startSeconds?: number };
+export type VideoHighlight = { text: string; startSeconds?: number; quote?: string };
 export type TranscriptSegment = NonNullable<SourceUpdate['transcriptSegments']>[number];
 
 const MAX_HIGHLIGHTS = 6;
@@ -74,6 +74,11 @@ function validSegments(update: SourceUpdate): TranscriptSegment[] {
   return update.transcriptSegments.filter(segment => segment && validSeconds(segment.startSeconds) && typeof segment.text === 'string' && cleanText(segment.text)).map(segment => ({ ...segment, text: cleanText(segment.text) })).sort((a, b) => a.startSeconds - b.startSeconds);
 }
 
+/** True when a transcript can be shown, either stored on the card or loaded from Pipeline v2 on request. */
+export function hasVideoTranscript(update: SourceUpdate): boolean {
+  return update.pipeline?.transcript === 'ready' || !!getVideoTranscript(update);
+}
+
 /** Returns all the stored transcript text, never a description or the card's short summary. */
 export function getVideoTranscript(update: SourceUpdate): string {
   const content = update.contentKind === 'transcript' && typeof update.content === 'string' ? update.content.trim() : '';
@@ -89,6 +94,7 @@ const boilerplate = (value: string): boolean => /^(?:\[(?:music|applause|laughte
 
 /** Reads saved takeaways only. Unprocessed captions remain in the transcript. */
 export function getVideoHighlights(update: SourceUpdate, options: { all?: boolean } = {}): VideoHighlight[] {
+  if (update.pipeline) return update.pipeline.takeaways.map(point => ({ text: point.text, quote: point.quote, ...(validSeconds(point.startSeconds) ? { startSeconds: point.startSeconds } : {}) }));
   if (update.videoSummary?.status === 'unavailable') return [];
   const supplied = Array.isArray(update.videoHighlights) ? update.videoHighlights : [];
   if (supplied.length) {
@@ -107,6 +113,7 @@ export function getVideoHighlights(update: SourceUpdate, options: { all?: boolea
 }
 
 export function getVideoKeywords(update: SourceUpdate): VideoKeyword[] {
+  if (update.pipeline) return update.pipeline.keywords.map(keyword => ({ label: keyword.name, ranges: [] }));
   if (!usableAnalysisContent(update)) return [];
   const hash = contentHash(update.content!);
   const savedHash = getKeywordContentHash(update);
