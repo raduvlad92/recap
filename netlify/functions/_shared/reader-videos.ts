@@ -21,8 +21,10 @@ export function followedChannels(sources: unknown, followed: unknown): Map<strin
   const result = new Map<string, string>();
   for (const source of Array.isArray(sources) ? sources : []) {
     if (!source || typeof source !== 'object') continue;
-    const { id, platform, url } = source as Record<string, unknown>;
-    const channel = platform === 'YouTube' && typeof id === 'string' && ids.has(id) ? channelIdFromUrl(url) : null;
+    const { id, platform, url, youtubeChannelId } = source as Record<string, unknown>;
+    // A pasted handle link (/@name) carries the channel ID the website resolved for it.
+    const resolved = typeof youtubeChannelId === 'string' && /^UC[A-Za-z0-9_-]{22}$/.test(youtubeChannelId) ? youtubeChannelId : null;
+    const channel = platform === 'YouTube' && typeof id === 'string' && ids.has(id) ? channelIdFromUrl(url) ?? resolved : null;
     if (channel && !result.has(channel)) result.set(channel, id as string);
   }
   return result;

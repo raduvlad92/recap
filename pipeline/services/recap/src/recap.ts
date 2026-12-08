@@ -48,7 +48,12 @@ export interface RecapStats { enabled: boolean; readers: number; due: number; wr
 const LATE_WINDOW_MS = 48 * 3_600_000;
 
 interface FollowedChannel { channelId: string; sourceId: string; sourceName: string }
-type Source = { id?: unknown; url?: unknown; name?: unknown; platform?: unknown };
+type Source = { id?: unknown; url?: unknown; name?: unknown; platform?: unknown; youtubeChannelId?: unknown };
+
+/** The channel of a followed YouTube source: from a /channel/ link, or the ID the website resolved for a pasted handle link. */
+export function sourceChannelId(source: Pick<Source, 'url'> & { youtubeChannelId?: unknown }): string | null {
+  return channelIdFromUrl(source.url) ?? (typeof source.youtubeChannelId === 'string' && CHANNEL_ID.test(source.youtubeChannelId) ? source.youtubeChannelId : null);
+}
 
 export function channelIdFromUrl(url: unknown): string | null {
   if (typeof url !== 'string') return null;
@@ -74,7 +79,7 @@ export function followedSources(reader: ReaderRow, pipelineChannels: Map<string,
   const all = (Array.isArray(reader.sources) ? reader.sources as Source[] : []).filter(source => source && typeof source.id === 'string' && followed.has(source.id));
   const channels: FollowedChannel[] = [];
   for (const source of all) {
-    const channelId = source.platform === 'YouTube' ? channelIdFromUrl(source.url) : null;
+    const channelId = source.platform === 'YouTube' ? sourceChannelId(source) : null;
     if (!channelId || !pipelineChannels.has(channelId) || channels.some(c => c.channelId === channelId)) continue;
     channels.push({ channelId, sourceId: source.id as string, sourceName: typeof source.name === 'string' ? source.name.slice(0, 200) : pipelineChannels.get(channelId)?.title ?? 'YouTube' });
   }
@@ -83,7 +88,7 @@ export function followedSources(reader: ReaderRow, pipelineChannels: Map<string,
 
 export function coverage(all: Source[], pipelineChannels: Map<string, ChannelRow>): SourceCoverage[] {
   return all.map(source => {
-    const channel = source.platform === 'YouTube' ? pipelineChannels.get(channelIdFromUrl(source.url) ?? '') : undefined;
+    const channel = source.platform === 'YouTube' ? pipelineChannels.get(sourceChannelId(source) ?? '') : undefined;
     const base = { sourceId: String(source.id), sourceName: typeof source.name === 'string' ? source.name.slice(0, 200) : 'Source', platform: typeof source.platform === 'string' ? source.platform : 'Unknown' };
     if (channel) return { ...base, state: channel.last_check_status === 'error' ? 'failed' : channel.last_checked_at ? 'checked' : 'unknown', checkedAt: channel.last_checked_at, reason: null };
     return { ...base, state: 'blocked', checkedAt: null, reason: 'provider_channel_outside_scope' };

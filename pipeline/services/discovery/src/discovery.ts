@@ -26,6 +26,7 @@ export interface DiscoveryStore {
 }
 
 const CHANNEL_URL = /^https:\/\/(?:www\.|m\.)?youtube\.com\/channel\/(UC[A-Za-z0-9_-]{22})(?:[/?#]|$)/;
+const CHANNEL_ID = /^UC[A-Za-z0-9_-]{22}$/;
 
 /** YouTube channels that at least one reader follows, most-followed first. */
 export function followedChannelIds(readers: Array<{ sources: unknown; followed: unknown }>): string[] {
@@ -35,7 +36,9 @@ export function followedChannelIds(readers: Array<{ sources: unknown; followed: 
     const mine = new Set<string>();
     for (const source of Array.isArray(reader.sources) ? reader.sources : []) {
       if (!source || typeof source !== 'object' || !followed.has(source.id) || source.platform !== 'YouTube') continue;
-      const id = typeof source.url === 'string' ? CHANNEL_URL.exec(source.url.trim())?.[1] : undefined;
+      // A pasted handle link (/@name) carries the channel ID the website resolved for it.
+      const id = (typeof source.url === 'string' ? CHANNEL_URL.exec(source.url.trim())?.[1] : undefined)
+        ?? (typeof source.youtubeChannelId === 'string' && CHANNEL_ID.test(source.youtubeChannelId) ? source.youtubeChannelId : undefined);
       if (id) mine.add(id);
     }
     for (const id of mine) counts.set(id, (counts.get(id) ?? 0) + 1);

@@ -20,7 +20,7 @@ it('coordinates history retries with polling and fences older reads and other ow
  vi.stubGlobal('localStorage',{getItem:(k:string)=>storage.get(k)??null,setItem:(k:string,v:string)=>storage.set(k,v),removeItem:(k:string)=>storage.delete(k)});
  vi.stubGlobal('document',{visibilityState:'visible',addEventListener:vi.fn(),removeEventListener:vi.fn()});
  vi.stubGlobal('window',{setInterval:(fn:Function)=>{intervalFns.push(fn);return intervalFns.length;},clearInterval:vi.fn(),addEventListener:vi.fn(),removeEventListener:vi.fn()});
- const source={id:'synthetic-race-source',name:'Synthetic race channel',url:'https://www.youtube.com/@synthetic-race',platform:'YouTube',status:'ready',creatorIds:[],avatarUrl:'https://yt3.googleusercontent.com/synthetic'};
+ const source={id:'synthetic-race-source',name:'Synthetic race channel',url:'https://www.youtube.com/@synthetic-race',platform:'YouTube',status:'ready',creatorIds:[],avatarUrl:'https://yt3.googleusercontent.com/synthetic',youtubeChannelId:'UCsyntheticRaceChannel01'};
  const state={...createDefaultWorkspace(),sourceCollections:[],followedSourceIds:[source.id],customSources:[source],importedUpdates:[]};
  const original={id:'synthetic-race-item',sourceId:source.id,title:'Synthetic video',summary:'',publishedAt:'2026-10-24T00:00:00.000Z',url:'https://www.youtube.com/watch?v=AbCdEfGhI12',format:'video',contentKind:'transcript',content:'Synthetic GPU performance improved.',isSample:false,contributorIds:[],topics:[],brands:[],sponsors:[],references:[],insights:[],videoFormat:{kind:'regular',basis:'provider'}};
  const hash=contentHash(original.content);
