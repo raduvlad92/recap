@@ -15,7 +15,7 @@ export interface Env extends BaseEnv {
 
 /** Internal access to the existing capped OpenRouter key, for media extraction only. */
 export class InstagramMediaAI extends WorkerEntrypoint<Env> implements MediaExtractor {
-  extract(assets: InstagramAsset[]) { return extractMedia(this.env.OPENROUTER_API_KEY, assets); }
+  extract(assets: InstagramAsset[], offset?: number, total?: number) { return extractMedia(this.env.OPENROUTER_API_KEY, assets, offset, total); }
 }
 
 function deps(env: Env): TakeawaysDeps {

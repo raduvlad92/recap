@@ -4,6 +4,7 @@ import { callJson, OpenRouterError, type InputPart } from './openrouter';
 import type { Segment } from './types';
 
 const MAX_MEDIA_BYTES = 14 * 1024 * 1024;
+const MAX_VIDEO_BYTES = 20 * 1024 * 1024;
 const MAX_OUTPUT = 8000;
 const MODEL = 'google/gemini-2.5-flash-lite';
 const labels = { speech: 'Spoken', on_screen_text: 'On-screen text', visual: 'Visual observation' } as const;
@@ -29,7 +30,7 @@ class MediaError extends Error {}
 async function mediaBytes(asset: InstagramAsset, remaining: number, fetcher: Fetcher): Promise<{ bytes: Uint8Array; mime: string }> {
   const url = instagramMediaUrl(asset.url);
   if (!url) throw new MediaError('Unrecognized Instagram media URL');
-  const response = await fetcher(url, { redirect: 'error', signal: AbortSignal.timeout(25_000) });
+  const response = await fetcher(url, { redirect: 'manual', signal: AbortSignal.timeout(25_000) });
   const mime = response.headers.get('content-type')?.split(';')[0]?.toLowerCase() ?? '';
   const valid = asset.type === 'video' ? mime === 'video/mp4' : /^image\/(jpeg|png|webp)$/.test(mime);
   if (!response.ok || !response.body || !valid || Number(response.headers.get('content-length')) > remaining) {
@@ -66,7 +67,7 @@ function encodeBase64(bytes: Uint8Array): string {
 
 export async function mediaInput(assets: InstagramAsset[], fetcher: Fetcher = fetch): Promise<InputPart[]> {
   const parts: InputPart[] = [];
-  let remaining = MAX_MEDIA_BYTES;
+  let remaining = assets.length === 1 && assets[0]?.type === 'video' ? MAX_VIDEO_BYTES : MAX_MEDIA_BYTES;
   for (const [index, asset] of assets.entries()) {
     const { bytes, mime } = await mediaBytes(asset, remaining, fetcher);
     remaining -= bytes.byteLength;
@@ -77,7 +78,7 @@ export async function mediaInput(assets: InstagramAsset[], fetcher: Fetcher = fe
   return parts;
 }
 
-export function mediaSegments(value: unknown, assets: InstagramAsset[]): Segment[] {
+export function mediaSegments(value: unknown, assets: InstagramAsset[], offset = 0, total = assets.length): Segment[] {
   const items = (value as { items?: unknown } | null)?.items;
   if (!Array.isArray(items) || items.length !== assets.length) throw new MediaError('Media extraction did not account for every attachment');
   const ordered = [...items].sort((a, b) => Number(a?.index) - Number(b?.index));
@@ -95,7 +96,7 @@ export function mediaSegments(value: unknown, assets: InstagramAsset[]): Segment
         || (asset.durationSeconds && start > asset.durationSeconds + 1) || (asset.type === 'image' && kind === 'speech')) {
         throw new MediaError('Media extraction returned invalid evidence');
       }
-      const label = assets.length > 1 ? `Slide ${index + 1}, ${labels[kind]}` : labels[kind];
+      const label = total > 1 ? `Slide ${offset + index + 1}, ${labels[kind]}` : labels[kind];
       all.push({ i: all.length + 1, start: Math.round(start * 100) / 100, text: `${label}: ${text}` });
     }
   }
@@ -109,10 +110,10 @@ export type MediaExtraction = {
 };
 
 export interface MediaExtractor {
-  extract(assets: InstagramAsset[]): Promise<MediaExtraction>;
+  extract(assets: InstagramAsset[], offset?: number, total?: number): Promise<MediaExtraction>;
 }
 
-export async function extractMedia(apiKey: string, assets: InstagramAsset[]): Promise<MediaExtraction> {
+export async function extractMedia(apiKey: string, assets: InstagramAsset[], offset = 0, total = assets.length): Promise<MediaExtraction> {
   let ref: string | undefined, cost: number | null | undefined;
   try {
     if (!assets.length || assets.length > MAX_INSTAGRAM_ASSETS || assets.some(asset => !['image', 'video'].includes(asset?.type))) {
@@ -121,7 +122,7 @@ export async function extractMedia(apiKey: string, assets: InstagramAsset[]): Pr
     const user = await mediaInput(assets);
     const result = await callJson<unknown>({ apiKey, model: MODEL, system, user, schemaName: 'instagram_evidence', schema, maxTokens: MAX_OUTPUT, timeoutMs: 120_000 });
     ref = result.generationId; cost = result.costUsd;
-    return { ok: true, segments: mediaSegments(result.value, assets), ref, cost };
+    return { ok: true, segments: mediaSegments(result.value, assets, offset, total), ref, cost };
   } catch (error) {
     const provider = error instanceof OpenRouterError ? error : null;
     const reason = error instanceof MediaError ? error.message : provider ? `Media extraction ${provider.code}` : 'Instagram media could not be retrieved';
