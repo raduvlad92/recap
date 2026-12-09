@@ -40,5 +40,5 @@ On 5 December the founder approved rebuilding collection and analysis as indepen
 ## Known limits
 
 - Database: 323 MB of the free plan's 500 MB. Compaction on 8 December freed 53 MB without deleting anything. Most of the rest is the old pipeline's review records; removing them needs the founder.
-- Some Instagram posts from the 8 December replay have nothing published because every item failed the check. Health shows `failing` for takeaways or keywords while any post from the last day is like that.
+- Some Instagram posts from the 8 December replay have nothing published because every item failed the check.
 - The labelled test set has 10 videos, labelled by an agent. `scripts/flow9-readiness.mjs` still expects the retired jobs worker; it is unused.

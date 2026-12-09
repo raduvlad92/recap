@@ -18,7 +18,7 @@ function healthy(): PipelineV2Facts {
       { video_id: 'v3', is_short: false, discovered_at: ago(20) },
     ],
     transcripts: [{ video_id: 'v1', status: 'ready', ready_at: ago(240) }, { video_id: 'v2', status: 'short', ready_at: null }],
-    publishedTakeaways: new Set(['v1']), publishedKeywords: new Set(['v1']),
+    checkedTakeaways: new Set(['v1']), checkedKeywords: new Set(['v1']),
     spend: [{ service: 'takeaways', usd: '0.40' }, { service: 'takeaways', usd: 0.3 }],
     readers: [{
       user_id: 'reader-1', settings: { timezone: 'Europe/London', deliveryTime: '07:00' },
@@ -40,18 +40,25 @@ describe('Pipeline v2 health checks', () => {
     expect(failingChecks(facts, NOW)).toEqual(['discovery', 'transcripts']);
   });
 
-  it('fails takeaways and keywords for a ready video with nothing published', () => {
+  it('fails takeaways and keywords for a ready video that was never checked', () => {
     const facts = healthy();
-    facts.publishedTakeaways = new Set();
+    facts.checkedTakeaways = new Set();
     expect(failingChecks(facts, NOW)).toEqual(['takeaways']);
-    facts.publishedKeywords = new Set();
+    facts.checkedKeywords = new Set();
     expect(failingChecks(facts, NOW)).toEqual(['takeaways', 'keywords']);
+  });
+
+  it('passes a video that was checked even when none of its items passed', () => {
+    // Checked sets hold every video with a current verdict, published or not; v1 had all items fail.
+    const facts = healthy();
+    expect(facts.checkedTakeaways.has('v1')).toBe(true);
+    expect(failingChecks(facts, NOW)).toEqual([]);
   });
 
   it('gives new videos time before judging them', () => {
     const facts = healthy();
     facts.transcripts[0]!.ready_at = ago(30);
-    facts.publishedTakeaways = new Set();
+    facts.checkedTakeaways = new Set();
     expect(failingChecks(facts, NOW)).toEqual([]);
   });
 
@@ -101,7 +108,7 @@ describe('pipelineV2Health', () => {
       pipeline_services: facts.services, pipeline_channels: facts.channels, pipeline_videos: facts.videos,
       pipeline_spend: facts.spend, reader_workspaces: facts.readers, daily_briefings: [],
       pipeline_transcripts: facts.transcripts,
-      pipeline_published_takeaways: [{ video_id: 'v1' }], pipeline_published_keywords: [{ video_id: 'v1' }],
+      pipeline_current_verdicts: [{ video_id: 'v1' }],
     };
     const db = () => ({ from: (name: string) => table(rows[name] ?? []) });
     const result = await pipelineV2Health({ now: () => NOW, db: db as never });
