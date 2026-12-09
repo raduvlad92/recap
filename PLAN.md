@@ -9,7 +9,8 @@
 
 ## Now
 
-- Nothing in progress.
+- **Pipeline v2 at $5 a month or less, and the owner queue (therecap MVP lane).** Checker `ck5`: the confidence is how likely an item is accurate, so items at 50% or more publish and only items below go to the owner; keyword checks see the passage that names the keyword. Then a cheaper takeaway drafter, measured first.
+- **Takeaways `tk3` (therecap MVP lane).** See Next.
 
 ## Next
 

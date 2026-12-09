@@ -227,7 +227,7 @@ export interface NamedElsewhere { name: string; segment: number; snippet: string
 export interface TakeawayRules { problems: string[]; elsewhere: NamedElsewhere[] }
 
 /** Up to `radius` characters either side of the first mention of `name` in `text`. */
-function snippetAround(text: string, name: string, radius = 90): string {
+export function snippetAround(text: string, name: string, radius = 90): string {
   const words = name.split(/\s+/).map(w => w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'));
   const at = text.search(new RegExp(words.join('[\\s\\W]*'), 'iu'));
   const center = at < 0 ? 0 : at;

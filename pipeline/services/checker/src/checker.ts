@@ -2,7 +2,7 @@ import { INSTAGRAM_POST_ID } from '../../../shared/instagram-media';
 import { postEvidenceRule, sourcePrompt } from '../../../shared/post-prompts';
 import { SOCIAL_POST_ID } from '../../../shared/source-ids';
 import { modelSettings, runJobs, type AnalysisStore, type Job, type JobContext, type JobOutcome } from '../../../shared/analysis';
-import { keywordRuleProblems, takeawayRules, type NamedElsewhere } from '../../../shared/grounding';
+import { keywordRuleProblems, snippetAround, takeawayRules, type NamedElsewhere } from '../../../shared/grounding';
 import { estimateCallUsd, type callJson } from '../../../shared/openrouter';
 import { numberSetting, stringSetting } from '../../../shared/service';
 import { VERSION, type DraftKind, type Segment } from '../../../shared/types';
@@ -28,6 +28,9 @@ export interface CheckerDeps { store: CheckerStore; apiKey: string; now: () => D
 
 export interface CheckJob extends Job { kind: DraftKind; draftVersion: string; checkerVersion: string }
 
+/** ck1 to ck4: confidence in the verdict itself. An "uncertain" item with high confidence is one the checker is sure it cannot judge. */
+const VERDICT_SCALE = 'confidence is a number from 0 to 1 for your verdict. reason is under 120 characters.';
+
 export const takeawayCheckSystem = `You check takeaways written from a video transcript. You get the video's title and channel. For each item you get the takeaway, the transcript text it cites, one neighbouring segment before and after marked as context, and sometimes lines showing where the video names something the cited text only calls "it", "this", "he" or "they".
 
 Judge each item only against the supplied text:
@@ -35,7 +38,7 @@ Judge each item only against the supplied text:
 - unsupported: any fact is missing, contradicted, exaggerated or generalized; a belief, guess, rumour or prediction is stated as a fact; or a statement is attributed to someone the supplied text, title and channel do not show said it.
 - uncertain: the text is ambiguous or garbled, or you cannot tell.
 
-confidence is a number from 0 to 1 for your verdict. reason is under 120 characters.`;
+` + VERDICT_SCALE;
 
 export const keywordCheckSystem = `You check keywords extracted from a video transcript. For each item you get the keyword, its kind, and the transcript segments where it appears.
 
@@ -44,7 +47,22 @@ Judge each item only against the supplied text:
 - unsupported: it is misnamed, has the wrong kind, or is only a passing mention.
 - uncertain: you cannot tell from the text.
 
-confidence is a number from 0 to 1 for your verdict. reason is under 120 characters.`;
+` + VERDICT_SCALE;
+
+/** ck5 on: the owner's rule is about how likely an item is right, so the checker estimates exactly that. */
+const ACCURACY_SCALE = `confidence is your estimate, from 0 to 1, of how likely the item is accurate to the supplied text. It is not how sure you are of your verdict. Supported items are usually 0.8 or higher and unsupported items below 0.3. For an uncertain item give your honest estimate: above 0.5 when it is more likely right than wrong, for example when a garbled word still clearly means what the item says; below 0.5 when it is more likely wrong or a key fact cannot be checked. reason is under 120 characters.`;
+
+/** Checker versions from ck5 on ask how likely each item is accurate. */
+export function accuracyScale(checkerVersion: string): boolean {
+  const n = /^ck(\d+)$/.exec(checkerVersion)?.[1];
+  return n !== undefined && Number(n) >= 5;
+}
+
+/** The checker's system prompt for this kind and version. */
+export function checkSystem(kind: DraftKind, checkerVersion: string): string {
+  const prompt = kind === 'takeaways' ? takeawayCheckSystem : keywordCheckSystem;
+  return accuracyScale(checkerVersion) ? prompt.replace(VERDICT_SCALE, ACCURACY_SCALE) : prompt;
+}
 
 export const checkSchema = {
   type: 'object', additionalProperties: false, required: ['results'],
@@ -79,18 +97,30 @@ export function takeawayPrompt(items: readonly TakeawayItem[], segments: readonl
   ].join('\n')).join('\n\n');
 }
 
-export function keywordPrompt(items: readonly KeywordItem[], segments: readonly Segment[]): string {
+export function keywordPrompt(items: readonly KeywordItem[], segments: readonly Segment[], focused = false): string {
   // Two passages per keyword are enough to judge naming and substance, at a third of the cost.
   return items.map((item, index) => [
     `Item ${index + 1}`, `Keyword: ${item.name} (${item.kind})`,
-    ...item.segments.slice(0, 2).map(n => `Segment ${n}: ${segmentText(segments, n).slice(0, 400)}`),
+    ...(focused ? keywordPassages(item, segments)
+      : item.segments.slice(0, 2).map(n => `Segment ${n}: ${segmentText(segments, n).slice(0, 400)}`)),
   ].join('\n')).join('\n\n');
+}
+
+/** ck5 on: cited segments that name the keyword come first, each centred on the mention.
+ * ck4 showed the first 400 characters, which often cut off the name and sent the item to the owner. */
+export function keywordPassages(item: KeywordItem, segments: readonly Segment[]): string[] {
+  const named = item.segments.filter(n => keywordRuleProblems(item.name, [segmentText(segments, n)]).length === 0);
+  return [...named, ...item.segments.filter(n => !named.includes(n))].slice(0, 2)
+    .map(n => `Segment ${n}: ${snippetAround(segmentText(segments, n), item.name, 200)}`);
 }
 
 export type ModelVerdict = { id: number; verdict: 'supported' | 'unsupported' | 'uncertain'; confidence: number; reason: string };
 
-/** Map the model's answer for items 1..count to pass, borderline or fail. */
-export function mapVerdicts(value: unknown, count: number, passConfidence: number): Array<Pick<VerdictRow, 'verdict' | 'confidence' | 'reasons'>> {
+/** Map the model's answer for items 1..count to pass, borderline or fail.
+ * Verdict scale (ck1-ck4): pass needs "supported" at passConfidence or more.
+ * Accuracy scale (ck5 on): "unsupported" fails; any other item publishes when its
+ * accuracy estimate reaches passConfidence, and only items below it go to the owner. */
+export function mapVerdicts(value: unknown, count: number, passConfidence: number, accuracy = false): Array<Pick<VerdictRow, 'verdict' | 'confidence' | 'reasons'>> {
   const results = (value as { results?: unknown })?.results;
   const byId = new Map<number, ModelVerdict>();
   if (Array.isArray(results)) {
@@ -104,7 +134,8 @@ export function mapVerdicts(value: unknown, count: number, passConfidence: numbe
     if (!r) return { verdict: 'borderline' as const, confidence: null, reasons: ['not judged'] };
     const confidence = Math.min(1, Math.max(0, Number.isFinite(Number(r.confidence)) ? Number(r.confidence) : 0));
     const reason = typeof r.reason === 'string' ? r.reason.slice(0, 200) : '';
-    const verdict = r.verdict === 'unsupported' ? 'fail' as const : r.verdict === 'supported' && confidence >= passConfidence ? 'pass' as const : 'borderline' as const;
+    const verdict = r.verdict === 'unsupported' ? 'fail' as const
+      : (accuracy || r.verdict === 'supported') && confidence >= passConfidence ? 'pass' as const : 'borderline' as const;
     return { verdict, confidence, reasons: reason ? [reason] : [] };
   });
 }
@@ -144,9 +175,8 @@ export async function checkDrafts(job: CheckJob, context: JobContext, deps: Chec
   }
   let model: string | null = null;
   if (toJudge.length) {
-    const system = sourcePrompt(job.kind === 'takeaways' ? takeawayCheckSystem : keywordCheckSystem, job.videoId)
-      + postEvidenceRule(job.videoId);
-    const user = job.kind === 'takeaways' ? takeawayPrompt(toJudge as TakeawayItem[], segments, info, elsewhere, SOCIAL_POST_ID.test(job.videoId) ? 'post' : 'video') : keywordPrompt(toJudge as KeywordItem[], segments);
+    const system = sourcePrompt(checkSystem(job.kind, job.checkerVersion), job.videoId) + postEvidenceRule(job.videoId);
+    const user = job.kind === 'takeaways' ? takeawayPrompt(toJudge as TakeawayItem[], segments, info, elsewhere, SOCIAL_POST_ID.test(job.videoId) ? 'post' : 'video') : keywordPrompt(toJudge as KeywordItem[], segments, accuracyScale(job.checkerVersion));
     const estimate = estimateCallUsd(system.length + user.length, settings.maxTokens, settings.inputUsdPerMillion, settings.outputUsdPerMillion);
     await context.ensureBudget(estimate);
     const answer = await context.call<unknown>({
@@ -154,7 +184,7 @@ export async function checkDrafts(job: CheckJob, context: JobContext, deps: Chec
       ...(settings.reasoningEffort ? { reasoningEffort: settings.reasoningEffort } : {}),
     }, estimate);
     model = answer.model;
-    mapVerdicts(answer.value, toJudge.length, passConfidence).forEach((mapped, index) => rows.push({ ...base, item_id: toJudge[index]!.id, ...mapped }));
+    mapVerdicts(answer.value, toJudge.length, passConfidence, accuracyScale(job.checkerVersion)).forEach((mapped, index) => rows.push({ ...base, item_id: toJudge[index]!.id, ...mapped }));
   }
   if (rows.length) await deps.store.saveVerdicts(rows);
   const count = (v: VerdictRow['verdict']) => rows.filter(r => r.verdict === v).length;
