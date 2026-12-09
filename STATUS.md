@@ -17,7 +17,7 @@ On 5 December the founder approved rebuilding collection and analysis as indepen
 - **Cards:** for each followed YouTube channel, the videos with only the takeaways and keywords that passed the independent check. Each takeaway has its transcript quote and a timestamped link, and the full transcript opens on request. Empty cards say why: "Short · not summarized" or "No takeaway passed the check".
 - **Daily recap:** one recap per reader per local day at the reader's chosen time. It has up to five topics ranked by the reader's interests and lists all updates. History, export and delete work as before. It makes no model call.
 - **Channels:** Discovery follows every YouTube channel a reader follows, including pasted @handle links (21 channels now). Discovery also checks up to eight followed Instagram accounts and eight LinkedIn profiles or company pages per day, with checked findings from public post text in cards and recaps.
-- Live now: 34 analysed videos, every one with published takeaways (95 in all) and keywords (381). The first v2 recap was written on 8 December.
+- Live now (9 December): 73 analysed videos and posts (40 YouTube, 30 Instagram, 3 LinkedIn), with 240 published takeaways and 663 keywords. Every one has published takeaways, and every YouTube video has at least 2. The first v2 recap was written on 8 December.
 
 ## Old pipeline: switched off
 
@@ -28,7 +28,7 @@ On 5 December the founder approved rebuilding collection and analysis as indepen
 
 - Six Cloudflare Workers: Discovery, Transcripts, Takeaways, Keywords, Checker and Recap. Each has its own switch and monthly budget ([operating guide](pipeline/README.md)).
 - **Active versions (9 December):**
-  - Takeaways `tk3`, written by claude-haiku-5.5, for new videos. Older videos keep `tk2` (Sonnet) unless fewer than 2 of their takeaways passed; those 27 are being re-written with `tk3`. On the 20 newest videos `tk3` publishes 4.25 takeaways per video at 87%, every video with at least 2 (`tk2`: 2.7 at 66%, 14 of 20).
+  - Takeaways `tk3`, written by claude-haiku-5.5, for new videos. Older videos keep `tk2` (Sonnet) unless fewer than 2 of their takeaways passed; those 27 were re-written with `tk3` for $0.05 (YouTube 84% pass, Instagram 94%). On the 20 newest videos `tk3` publishes 4.25 takeaways per video at 87%, every video with at least 2 (`tk2`: 2.7 at 66%, 14 of 20).
   - Checker `ck5`: its confidence is how likely an item is accurate, so items at 50% or more publish and only those below go to the owner (Administration → Pipeline v2 review). It raised published keywords from 593 to 663 and cut the owner's queue from 24 to 5.
 - **Step-by-step guides are paused** (9 December) to fund the checker; 9 guide runs had failed with "Invalid guide citation or step order".
 - **Health:** `/api/health?pipeline=v2` reports `ok` or `failing` with the names of failing checks. Plain `/api/health` reads no database.
