@@ -23,6 +23,13 @@ export interface PipelineV2Facts {
    * were never checked mean the stage is stuck. */
   checkedTakeaways: Set<string>;
   checkedKeywords: Set<string>;
+  /** Recently ready videos with at least one drafted takeaway / keyword, in any version. */
+  draftedTakeaways: Set<string>;
+  draftedKeywords: Set<string>;
+  /** Recently ready videos whose takeaways / keywords run finished (done or skipped). A finished run
+   * that drafted nothing has nothing to check, so it is not stuck. */
+  finishedTakeaways: Set<string>;
+  finishedKeywords: Set<string>;
   /** Spend rows of the current UTC month. */
   spend: Array<{ service: string; usd: number | string }>;
   readers: Array<{ user_id: string; settings: unknown; sources: unknown; followed: unknown }>;
@@ -64,11 +71,17 @@ export function failingChecks(facts: PipelineV2Facts, now: number): PipelineV2Ch
   const settled = facts.videos.filter(v => v.is_short !== true && now - at(v.discovered_at) > TRANSCRIPT_GRACE);
   if (!service('transcripts')?.enabled || settled.some(v => !FINAL_TRANSCRIPT.has(transcripts.get(v.video_id)?.status ?? ''))) failing.add('transcripts');
 
-  // Every video whose transcript became ready in the last day (and over an hour ago) has checked takeaways and keywords.
+  // Every video whose transcript became ready in the last day (and over an hour ago) has its takeaways and
+  // keywords drafted and checked. A video is stuck when its drafts were never checked, or when its run never
+  // finished; a finished run that drafted nothing is fine.
   const analysed = analysedTranscripts(facts.transcripts, now);
   const checker = service('checker')?.enabled;
-  if (!service('takeaways')?.enabled || !checker || analysed.some(t => !facts.checkedTakeaways.has(t.video_id))) failing.add('takeaways');
-  if (!service('keywords')?.enabled || !checker || analysed.some(t => !facts.checkedKeywords.has(t.video_id))) failing.add('keywords');
+  const stuck = (id: string, checked: Set<string>, drafted: Set<string>, finished: Set<string>) =>
+    !checked.has(id) && (drafted.has(id) || !finished.has(id));
+  if (!service('takeaways')?.enabled || !checker
+    || analysed.some(t => stuck(t.video_id, facts.checkedTakeaways, facts.draftedTakeaways, facts.finishedTakeaways))) failing.add('takeaways');
+  if (!service('keywords')?.enabled || !checker
+    || analysed.some(t => stuck(t.video_id, facts.checkedKeywords, facts.draftedKeywords, facts.finishedKeywords))) failing.add('keywords');
 
   // No paid service has reached its monthly budget (a service stops there).
   const spent = new Map<string, number>();
@@ -117,10 +130,22 @@ export async function readPipelineV2Facts(db: DB, now: number): Promise<Pipeline
   const analysed = analysedTranscripts(transcripts, now).map(t => t.video_id);
   const checked = (itemType: 'takeaway' | 'keyword') => read<{ video_id: string }>(db.from('pipeline_current_verdicts')
     .select('video_id').eq('item_type', itemType).in('video_id', analysed).limit(5000));
-  const [takeaways, keywords] = analysed.length ? await Promise.all([checked('takeaway'), checked('keyword')]) : [[], []];
+  // One embedded row per video and table is enough to know whether anything was drafted.
+  const drafts = () => read<{ video_id: string; pipeline_takeaways: unknown[] | null; pipeline_keywords: unknown[] | null }>(db
+    .from('pipeline_videos').select('video_id,pipeline_takeaways(id),pipeline_keywords(id)').in('video_id', analysed)
+    .limit(1, { referencedTable: 'pipeline_takeaways' }).limit(1, { referencedTable: 'pipeline_keywords' }));
+  const runs = () => read<{ video_id: string; service: string }>(db.from('pipeline_analysis_runs').select('video_id,service')
+    .in('service', ['takeaways', 'keywords']).in('status', ['done', 'skipped']).in('video_id', analysed).limit(5000));
+  const [takeaways, keywords, drafted, finished] = analysed.length
+    ? await Promise.all([checked('takeaway'), checked('keyword'), drafts(), runs()]) : [[], [], [], []];
+  const ids = <T extends { video_id: string }>(rows: T[], keep: (row: T) => boolean) => new Set(rows.filter(keep).map(r => r.video_id));
   return {
     services, channels, videos, transcripts, spend, readers, recaps,
-    checkedTakeaways: new Set(takeaways.map(r => r.video_id)), checkedKeywords: new Set(keywords.map(r => r.video_id)),
+    checkedTakeaways: ids(takeaways, () => true), checkedKeywords: ids(keywords, () => true),
+    draftedTakeaways: ids(drafted, r => (r.pipeline_takeaways?.length ?? 0) > 0),
+    draftedKeywords: ids(drafted, r => (r.pipeline_keywords?.length ?? 0) > 0),
+    finishedTakeaways: ids(finished, r => r.service === 'takeaways'),
+    finishedKeywords: ids(finished, r => r.service === 'keywords'),
   };
 }
 

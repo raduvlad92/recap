@@ -19,6 +19,8 @@ function healthy(): PipelineV2Facts {
     ],
     transcripts: [{ video_id: 'v1', status: 'ready', ready_at: ago(240) }, { video_id: 'v2', status: 'short', ready_at: null }],
     checkedTakeaways: new Set(['v1']), checkedKeywords: new Set(['v1']),
+    draftedTakeaways: new Set(['v1']), draftedKeywords: new Set(['v1']),
+    finishedTakeaways: new Set(['v1']), finishedKeywords: new Set(['v1']),
     spend: [{ service: 'takeaways', usd: '0.40' }, { service: 'takeaways', usd: 0.3 }],
     readers: [{
       user_id: 'reader-1', settings: { timezone: 'Europe/London', deliveryTime: '07:00' },
@@ -53,6 +55,15 @@ describe('Pipeline v2 health checks', () => {
     const facts = healthy();
     expect(facts.checkedTakeaways.has('v1')).toBe(true);
     expect(failingChecks(facts, NOW)).toEqual([]);
+  });
+
+  it('passes a video whose finished run drafted nothing, and fails one whose run never finished', () => {
+    const facts = healthy();
+    facts.checkedKeywords = new Set();
+    facts.draftedKeywords = new Set();
+    expect(failingChecks(facts, NOW)).toEqual([]);
+    facts.finishedKeywords = new Set();
+    expect(failingChecks(facts, NOW)).toEqual(['keywords']);
   });
 
   it('gives new videos time before judging them', () => {
@@ -109,6 +120,7 @@ describe('pipelineV2Health', () => {
       pipeline_spend: facts.spend, reader_workspaces: facts.readers, daily_briefings: [],
       pipeline_transcripts: facts.transcripts,
       pipeline_current_verdicts: [{ video_id: 'v1' }],
+      pipeline_analysis_runs: [{ video_id: 'v1', service: 'takeaways' }, { video_id: 'v1', service: 'keywords' }],
     };
     const db = () => ({ from: (name: string) => table(rows[name] ?? []) });
     const result = await pipelineV2Health({ now: () => NOW, db: db as never });
