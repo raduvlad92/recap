@@ -3,7 +3,7 @@ import { runJobs, type AnalysisStore } from '../shared/analysis';
 import { OpenRouterError, type callJson, type JsonResult } from '../shared/openrouter';
 import type { ServiceRow, SpendEntry } from '../shared/service';
 import type { PipelineMessage, Segment } from '../shared/types';
-import { checkJob, mapVerdicts, runChecks, type CheckerStore, type KeywordItem, type TakeawayItem, type VerdictRow } from '../services/checker/src/checker';
+import { accuracyScale, checkJob, checkSystem, keywordCheckSystem, keywordPassages, keywordPrompt, mapVerdicts, runChecks, takeawayCheckSystem, type CheckerStore, type KeywordItem, type TakeawayItem, type VerdictRow } from '../services/checker/src/checker';
 import { cleanKeywords, runKeywords, type KeywordRow, type KeywordsStore } from '../services/keywords/src/keywords';
 import { locateEvidence, runTakeaways, splitParts, validTakeaways, type TakeawayRow, type TakeawaysStore } from '../services/takeaways/src/takeaways';
 
@@ -293,5 +293,58 @@ describe('checker ck3 and ck4 behaviour', () => {
     await runChecks({ store, apiKey: 'k', now: () => NOW, callJson: model.fn }, [{ videoId: 'aaaaaaaaaaa', kind: 'takeaways', version: 'tk1' }]);
     expect(model.calls).toHaveLength(0);
     expect(base.runs.get('aaaaaaaaaaa|ck3:takeaways:tk1')).toMatchObject({ status: 'skipped' });
+  });
+});
+
+describe('checker ck5: how likely each item is accurate', () => {
+  it('keeps ck1 to ck4 prompts and mapping, and asks ck5 on for the chance the item is right', () => {
+    expect(accuracyScale('ck4')).toBe(false);
+    expect(accuracyScale('ck5')).toBe(true);
+    expect(accuracyScale('ck12')).toBe(true);
+    expect(checkSystem('takeaways', 'ck4')).toBe(takeawayCheckSystem);
+    expect(checkSystem('keywords', 'ck4')).toBe(keywordCheckSystem);
+    expect(takeawayCheckSystem).toContain('confidence is a number from 0 to 1 for your verdict.');
+    for (const kind of ['takeaways', 'keywords'] as const) {
+      expect(checkSystem(kind, 'ck5')).toContain('how likely the item is accurate to the supplied text. It is not how sure you are of your verdict.');
+      expect(checkSystem(kind, 'ck5')).not.toContain('for your verdict.');
+    }
+  });
+
+  it('publishes at 0.5 or more, sends only items below 0.5 to the owner, and always fails unsupported ones', () => {
+    const answer = { results: [
+      { id: 1, verdict: 'supported', confidence: 0.9, reason: 'ok' },
+      { id: 2, verdict: 'uncertain', confidence: 0.7, reason: 'garbled name, meaning clear' },
+      { id: 3, verdict: 'uncertain', confidence: 0.3, reason: 'price may be garbled' },
+      { id: 4, verdict: 'unsupported', confidence: 0.6, reason: 'hedge dropped' },
+      { id: 5, verdict: 'supported', confidence: 0.4, reason: 'weak' },
+    ] };
+    expect(mapVerdicts(answer, 6, 0.5, true).map(v => v.verdict)).toEqual(['pass', 'pass', 'borderline', 'fail', 'borderline', 'borderline']);
+    // ck4 sends every uncertain item to the owner, however likely it is to be right.
+    expect(mapVerdicts(answer, 6, 0.5).map(v => v.verdict)).toEqual(['pass', 'borderline', 'borderline', 'fail', 'borderline', 'borderline']);
+  });
+
+  it('shows keyword checks the passage that names the keyword, not the first 400 characters', async () => {
+    const long: Segment[] = [
+      { i: 1, start: 0, text: `${'Intro chatter about the weather and the week. '.repeat(12)}Then Boston Materials sent us the LMZ 1200 pad.` },
+      { i: 2, start: 9, text: 'It melts at 30 degrees.' },
+    ];
+    const item: KeywordItem = { id: 7, name: 'Boston Materials', kind: 'organization', segments: [2, 1] };
+    expect(keywordPrompt([item], long)).not.toContain('Boston Materials sent');
+    const focused = keywordPassages(item, long);
+    expect(focused[0]).toMatch(/^Segment 1: ….*Boston Materials sent us the LMZ 1200 pad\.$/);
+    expect(focused[1]).toBe('Segment 2: It melts at 30 degrees.');
+
+    const base = baseStore('checker', { settings: { version: 'ck5' } });
+    const verdicts: VerdictRow[] = [];
+    const store: CheckerStore = {
+      ...base.store, segments: async () => long, video: async () => ({ title: '', channel: null }),
+      takeaways: async () => [], keywords: async () => [item],
+      saveVerdicts: async rows => { verdicts.push(...rows); }, pending: async () => [],
+    };
+    const model = fakeModel([{ results: [{ id: 1, verdict: 'uncertain', confidence: 0.65, reason: 'named, brief' }] }]);
+    await runChecks({ store, apiKey: 'k', now: () => NOW, callJson: model.fn }, [{ videoId: 'aaaaaaaaaaa', kind: 'keywords', version: 'kw1' }]);
+    expect(model.calls[0]!.user).toContain('Boston Materials sent us');
+    expect(model.calls[0]!.system).toContain('how likely the item is accurate');
+    expect(verdicts).toEqual([{ item_type: 'keyword', item_id: 7, video_id: 'aaaaaaaaaaa', checker_version: 'ck5', verdict: 'pass', confidence: 0.65, reasons: ['named, brief'] }]);
   });
 });
