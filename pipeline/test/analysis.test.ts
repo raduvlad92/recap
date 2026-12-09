@@ -5,7 +5,7 @@ import type { ServiceRow, SpendEntry } from '../shared/service';
 import type { PipelineMessage, Segment } from '../shared/types';
 import { accuracyScale, checkJob, checkSystem, keywordCheckSystem, keywordPassages, keywordPrompt, mapVerdicts, runChecks, takeawayCheckSystem, type CheckerStore, type KeywordItem, type TakeawayItem, type VerdictRow } from '../services/checker/src/checker';
 import { cleanKeywords, runKeywords, type KeywordRow, type KeywordsStore } from '../services/keywords/src/keywords';
-import { locateEvidence, runTakeaways, splitParts, validTakeaways, type TakeawayRow, type TakeawaysStore } from '../services/takeaways/src/takeaways';
+import { applyRules, locateEvidence, runTakeaways, splitParts, validTakeaways, type TakeawayRow, type TakeawaysStore } from '../services/takeaways/src/takeaways';
 
 const NOW = new Date('2026-12-05T06:00:00Z');
 const SEGMENTS: Segment[] = [
@@ -346,5 +346,44 @@ describe('checker ck5: how likely each item is accurate', () => {
     expect(model.calls[0]!.user).toContain('Boston Materials sent us');
     expect(model.calls[0]!.system).toContain('how likely the item is accurate');
     expect(verdicts).toEqual([{ item_type: 'keyword', item_id: 7, video_id: 'aaaaaaaaaaa', checker_version: 'ck5', verdict: 'pass', confidence: 0.65, reasons: ['named, brief'] }]);
+  });
+});
+
+describe('takeaways evidence-v3 (tk3)', () => {
+  it('asks for a few more drafts than it keeps, with the hedge and speaker rules', async () => {
+    const h = takeawaysHarness([{ takeaways: [] }], { promptVariant: 'evidence-v3', version: 'tk3', maxTakeaways: 5 });
+    await runTakeaways(h.deps, ['aaaaaaaaaaa']);
+    const call = h.model.calls[0]!;
+    expect(call.system).toContain('Return up to 7 takeaways');
+    expect(call.system).toContain('Keep the speaker\'s certainty. If they say "I think"');
+    expect(call.system).toContain('Name a person only when the transcript or the title shows');
+    expect((call.schema as any).properties.takeaways.maxItems).toBe(7);
+  });
+
+  it('widens a citation to the neighbouring segment that holds a number, and drops drafts that break a rule', () => {
+    const drops: Record<string, number> = {};
+    const kept = applyRules([
+      { text: 'Valve says the Steam Deck 2 costs $599 and ships in March.', from: 3, to: 3 },
+      { text: 'Valve says the Steam Deck 2 costs $499.', from: 2, to: 2 },
+      { text: 'The console from Nintendo ships in March.', from: 3, to: 3 },
+      { text: 'The Steam Deck 2 ships in March in the US and Canada.', from: 3, to: 3 },
+    ], SEGMENTS, 'Steam Deck 2 news', drops);
+    expect(kept).toEqual([
+      { text: 'Valve says the Steam Deck 2 costs $599 and ships in March.', from: 2, to: 3 },
+      { text: 'The Steam Deck 2 ships in March in the US and Canada.', from: 3, to: 3 },
+    ]);
+    expect(drops).toEqual({ 'breaks a rule': 2 });
+  });
+
+  it('keeps up to maxTakeaways after the rules and notes why drafts were dropped', async () => {
+    const h = takeawaysHarness([{ takeaways: [
+      { text: 'Valve says the Steam Deck 2 costs $599.', evidence: 'Valve says the Steam Deck 2 costs 599 dollars', from: 2, to: 2 },
+      { text: 'Valve says the Steam Deck 2 costs $899.', evidence: 'Valve says the Steam Deck 2 costs 599 dollars', from: 2, to: 2 },
+      { text: 'It ships in March in the US and Canada.', evidence: 'It ships in March in the US and Canada', from: 3, to: 3 },
+      { text: 'Nothing like this was said in the video.', evidence: 'nothing like this was said in the video at all', from: 1, to: 1 },
+    ] }], { promptVariant: 'evidence-v3', version: 'tk3', maxTakeaways: 1 });
+    await runTakeaways(h.deps, ['aaaaaaaaaaa']);
+    expect(h.saved.get('aaaaaaaaaaa|tk3')).toMatchObject([{ position: 1, text: 'Valve says the Steam Deck 2 costs $599.', segment_from: 2, segment_to: 2 }]);
+    expect(h.runs.get('aaaaaaaaaaa|tk3')).toMatchObject({ status: 'done' });
   });
 });

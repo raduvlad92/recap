@@ -44,6 +44,8 @@ update pipeline_services set monthly_budget_usd = 2 where name = 'takeaways';
 update pipeline_services set settings = settings || '{"model": "openai/gpt-6.2-sol"}' where name = 'takeaways';
 -- Try a new prompt or model side by side: give it a new version; readers keep seeing activeVersion.
 update pipeline_services set settings = settings || '{"version": "tk2"}' where name = 'takeaways';
+-- Make it live for new videos only: older videos keep the first fallback version they have.
+update pipeline_services set settings = settings || '{"activeVersion": "tk3", "fallbackVersions": ["tk2"]}' where name = 'takeaways';
 -- Add a channel.
 insert into pipeline_channels (channel_id) values ('UC…');
 -- Or let readers' follows decide: Discovery adds followed YouTube channels and pauses unfollowed ones (cap: maxChannels).
