@@ -17,7 +17,6 @@
   `update pipeline_services set monthly_budget_usd = case name when 'checker' then 1.90 when 'discovery' then 1.30 when 'takeaways' then 0.60 when 'transcripts' then 0.60 when 'keywords' then 0.30 when 'guides' then 0.30 else 0 end;`
   Expected spend is about $3.70 a month at today's volume.
 - [ ] Guides: paused on 9 December. Before switching them back on, fix the 9 runs that failed with "Invalid guide citation or step order" (founder's guide thread).
-- [ ] Health counts a social post whose items all failed the check as `failing` for takeaways or keywords. It should only flag items that were never checked.
 - [ ] Checker: flag prices whose decimal looks mis-transcribed (not in `ck5` either).
 - [ ] Grow the labelled test set ([PHASE-2-TEST-SET.json](docs/pipeline/PHASE-2-TEST-SET.json): 10 videos, labelled by an agent) with about an hour of founder labelling.
 - [ ] Email reminders: the Recap service sends the optional reminder at the reader's time. They are off for now.
@@ -36,6 +35,7 @@
   - Checker `ck5` (#132): items at 50% or more publish, as the owner decided on 4 December. The owner queue went from 24 to 5, and keyword checks now see the passage that names the keyword.
   - Takeaways `tk3` (#133): Haiku 5.5 writes up to 7 drafts, keeps hedges and applies the checker's rules while drafting. It is live for new videos, and older videos keep `tk2` through `fallbackVersions` (migration 0007).
   - Budgets moved to the checker before it stopped, with guides paused. The total went from $9.15 to $7.66.
+  - Health flags takeaways or keywords only when items were never checked, not when every item failed the check.
 - **8 December, step-by-step guides (founder’s guide thread).** The guide check saves and displays the full sequence separately on the source card when the imported evidence supports it.
 
 - **8 December, Instagram media analysis (founder’s Instagram thread).** Verified reels, carousels and photos and replayed all 25 archive posts and one failed reel ([results](docs/evidence/2026-12-08-instagram-replay.md)). Oversized reels are processed in full (#128).
