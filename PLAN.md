@@ -9,14 +9,16 @@
 
 ## Now
 
-- **Pipeline v2 at $5 a month or less, and the owner queue (therecap MVP lane).** Checker `ck5`: the confidence is how likely an item is accurate, so items at 50% or more publish and only items below go to the owner; keyword checks see the passage that names the keyword. Then a cheaper takeaway drafter, measured first.
-- **Takeaways `tk3` (therecap MVP lane).** See Next.
+- Nothing in progress.
 
 ## Next
 
-- [ ] Takeaways `tk3`: 9 of the 23 newest videos got only two or three drafts. Record why drafts are dropped, draft a few more candidates, apply the rules while drafting, widen a citation to the neighbouring segment that holds a missing number, keep hedges ("I believe"), and name a speaker only when the transcript or title shows who it is. Target: every regular video has at least 2 published takeaways and 70% pass.
-- [ ] Budget: the checker reaches its $1.20 budget around 17 December at the current 4 videos a day; Pipeline v2 needs about $6 to $7 a month at 22 channels.
-- [ ] Checker: flag prices whose decimal looks mis-transcribed (left out of `ck4`).
+- [ ] **1 January: set the Pipeline v2 budgets to the $5 split** (whoever runs first that day). December's caps are higher only because of the 8 December backfill. One statement:
+  `update pipeline_services set monthly_budget_usd = case name when 'checker' then 1.90 when 'discovery' then 1.30 when 'takeaways' then 0.60 when 'transcripts' then 0.60 when 'keywords' then 0.30 when 'guides' then 0.30 else 0 end;`
+  Expected spend is about $3.70 a month at today's volume.
+- [ ] Guides: paused on 9 December. Before switching them back on, fix the 9 runs that failed with "Invalid guide citation or step order" (founder's guide thread).
+- [ ] Health counts a social post whose items all failed the check as `failing` for takeaways or keywords. It should only flag items that were never checked.
+- [ ] Checker: flag prices whose decimal looks mis-transcribed (not in `ck5` either).
 - [ ] Grow the labelled test set ([PHASE-2-TEST-SET.json](docs/pipeline/PHASE-2-TEST-SET.json): 10 videos, labelled by an agent) with about an hour of founder labelling.
 - [ ] Email reminders: the Recap service sends the optional reminder at the reader's time. They are off for now.
 - [ ] Remove the old pipeline's remaining code: the workers in `netlify/functions`, their SQL functions and tests, and `scripts/flow9-readiness.mjs`.
@@ -30,10 +32,13 @@
 
 ## Done
 
+- **9 December, Pipeline v2 at about $3.70 a month and the owner queue (therecap MVP lane).**
+  - Checker `ck5` (#132): items at 50% or more publish, as the owner decided on 4 December. The owner queue went from 24 to 5, and keyword checks now see the passage that names the keyword.
+  - Takeaways `tk3` (#133): Haiku 5.5 writes up to 7 drafts, keeps hedges and applies the checker's rules while drafting. It is live for new videos, and older videos keep `tk2` through `fallbackVersions` (migration 0007).
+  - Budgets moved to the checker before it stopped, with guides paused. The total went from $9.15 to $7.66.
 - **8 December, step-by-step guides (founder’s guide thread).** The guide check saves and displays the full sequence separately on the source card when the imported evidence supports it.
 
 - **8 December, Instagram media analysis (founder’s Instagram thread).** Verified reels, carousels and photos and replayed all 25 archive posts and one failed reel ([results](docs/evidence/2026-12-08-instagram-replay.md)). Oversized reels are processed in full (#128).
-
 - **8 December, public Instagram and LinkedIn posts.** Discovery checks followed profiles daily within its budget. Cards and recaps use checked findings with quotes and original post links (#122, #123).
 - **8 December, readers on Pipeline v2.**
   - Cards and the Daily recap service read the new published items, and the switch is on (#110).
@@ -46,7 +51,6 @@
   - Database compacted from 376 MB to 323 MB.
 - **8 December, checker `ck4` and health.** On the 23 newest videos, takeaways passing rose from 43% to 67% and no video is left without takeaways; `ck4` also catches beliefs stated as facts (#119). `/api/health?pipeline=v2` reports Pipeline v2 health (#120).
 - **8 December, MVP done.** Signed-in review at 1440 and 390: 37 cards, recap with timestamped quotes, no sideways scrolling. Settings copy fixed (#117).
-- **8 December, spending.** The new pipeline's budgets total $5.90 a month. The AI services use OpenRouter key `therecap-prod`, capped at $5 a month.
 - **5 December, phases 0 to 2.**
   - The founder approved decisions 1 to 5, and all six services went live.
   - The owner review screen was added (#104).
