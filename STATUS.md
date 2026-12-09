@@ -34,7 +34,7 @@ On 5 December the founder approved rebuilding collection and analysis as indepen
 - **Health:** `/api/health?pipeline=v2` reports `ok` or `failing` with the names of failing checks. Plain `/api/health` reads no database.
 - **Same-video comparison** against the old pipeline ([details](docs/pipeline/COMPARISON.md)): 2.56 takeaways per video at 74% supported (old 1.56, 64%), $0.036 per video (old $0.144), under 30 minutes (old about 65 hours).
 - **December budgets:** checker $3.00, takeaways $2.10, discovery $1.20, transcripts $0.80, keywords $0.30, guides $0.26 (paused): $7.66, down from $9.15, covering the 8 December backfill. From 1 January the split is $5.00 (see PLAN).
-- **Actual spend:** December so far is $3.50 (`pipeline_spend`), mostly the 8 December one-offs (7-day backfill, Instagram replay, `ck4` re-check). The steady run rate is about $0.12 a day, about $3.70 a month (estimate: 4.5 YouTube videos, 1 Instagram post and 0.5 LinkedIn posts a day). December should end near $6.50. Measuring `ck5` and `tk3` cost about $1.65 more on a separate capped key (`therecap-eval-mvp`, $3 a month).
+- **Actual spend:** December so far is $3.50 (`pipeline_spend`), mostly the 8 December one-offs (7-day backfill, Instagram replay, `ck4` re-check). The steady run rate is about $0.12 a day, about $3.70 a month (estimate: 4.5 YouTube videos, 1 Instagram post and 0.5 LinkedIn posts a day). December should end near $6.50. Measuring `ck5` and `tk3` cost about $1.65 more on a separate key (`therecap-eval-mvp`), disabled on 9 December when measurement ended. Both keys count toward the $5 project total ($4.11 so far this month).
 - **Provider caps:** OpenRouter key `therecap-prod` and the Apify account are each capped at $5 a month.
 
 ## Known limits
