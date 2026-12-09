@@ -21,42 +21,24 @@ On 5 December the founder approved rebuilding collection and analysis as indepen
 
 ## Old pipeline: switched off
 
-- All of its collection, analysis, recap and social switches are off.
-- On 8 December the old jobs worker and its two queues were deleted.
-- The website's refresh buttons and `/api/collect` are removed.
-- Every AI call goes through OpenRouter; the direct OpenAI route is gone.
-- Its stored data stays: old archive cards and recap history.
-- Email reminders were already off and stay off. No worker sends them now.
+- All its collection, analysis, recap and social switches are off. On 8 December the old jobs worker and its two queues were deleted, and the website's refresh buttons and `/api/collect` were removed.
+- Every AI call goes through OpenRouter. Old archive cards and recap history stay. Email reminders stay off; no worker sends them.
 
 ## Pipeline v2 services
 
 - Six Cloudflare Workers: Discovery, Transcripts, Takeaways, Keywords, Checker and Recap. Each has its own switch and monthly budget ([operating guide](pipeline/README.md)).
 - **Active versions (9 December):**
-  - Takeaways `tk3`, written by claude-haiku-5.5, for new videos. Older videos keep `tk2` (Sonnet) unless fewer than 2 of their takeaways passed; those 27 are being re-written with `tk3`.
-  - Checker `ck5`. Its confidence is how likely an item is accurate, so items at 50% or more publish and only items below go to the owner.
-  - On the 20 newest videos, `tk3` publishes 4.25 takeaways per video at an 87% pass rate, and every video has at least 2. `tk2` managed 2.7 per video at 66%, with 14 of 20 videos at 2 or more.
-  - Switching to `ck5` raised published keywords from 593 to 663 and cut the owner's queue from 24 to 5.
-  - Borderline items go to Administration → Pipeline v2 review.
+  - Takeaways `tk3`, written by claude-haiku-5.5, for new videos. Older videos keep `tk2` (Sonnet) unless fewer than 2 of their takeaways passed; those 27 are being re-written with `tk3`. On the 20 newest videos `tk3` publishes 4.25 takeaways per video at 87%, every video with at least 2 (`tk2`: 2.7 at 66%, 14 of 20).
+  - Checker `ck5`: its confidence is how likely an item is accurate, so items at 50% or more publish and only those below go to the owner (Administration → Pipeline v2 review). It raised published keywords from 593 to 663 and cut the owner's queue from 24 to 5.
 - **Step-by-step guides are paused** (9 December) to fund the checker; 9 guide runs had failed with "Invalid guide citation or step order".
-- **Health:** `/api/health?pipeline=v2` reports `ok` or `failing` with the names of failing checks (discovery, transcripts, takeaways, keywords, budget, recap). Plain `/api/health` reads no database.
-- **Same-video comparison** against the old pipeline ([details](docs/pipeline/COMPARISON.md)):
-  - takeaways: 2.56 per video, 74% supported (old: 1.56, 64%);
-  - cost: $0.036 per video (old: $0.144);
-  - time: under 30 minutes (old: about 65 hours).
-- **Budgets for December:**
-  - checker $3.00, takeaways $2.10, discovery $1.20, transcripts $0.80, keywords $0.30, guides $0.26 (paused), so $7.66 in total.
-  - That is down from $9.15. It covers what the 8 December backfill already spent.
-  - From 1 January the split is $5.00 (see PLAN).
-- **Actual spend:**
-  - December so far is $3.50, from `pipeline_spend`. Most of it came from the 8 December one-offs: the 7-day backfill of new channels, the Instagram replay and the `ck4` re-check.
-  - The steady run rate is now about $0.12 a day, or about $3.70 a month. That assumes about 4.5 analysed YouTube videos, 1 Instagram post and 0.5 LinkedIn posts a day.
-  - December should end near $6.50 for Pipeline v2.
-  - Measuring `ck5` and `tk3` cost about $1.65 more, on a separate capped key (`therecap-eval-mvp`, $3 a month).
-- **Provider caps:** the AI services use the OpenRouter key `therecap-prod`, capped at $5 a month. The Apify account is capped at $5 a month.
+- **Health:** `/api/health?pipeline=v2` reports `ok` or `failing` with the names of failing checks. Plain `/api/health` reads no database.
+- **Same-video comparison** against the old pipeline ([details](docs/pipeline/COMPARISON.md)): 2.56 takeaways per video at 74% supported (old 1.56, 64%), $0.036 per video (old $0.144), under 30 minutes (old about 65 hours).
+- **December budgets:** checker $3.00, takeaways $2.10, discovery $1.20, transcripts $0.80, keywords $0.30, guides $0.26 (paused): $7.66, down from $9.15, covering the 8 December backfill. From 1 January the split is $5.00 (see PLAN).
+- **Actual spend:** December so far is $3.50 (`pipeline_spend`), mostly the 8 December one-offs (7-day backfill, Instagram replay, `ck4` re-check). The steady run rate is about $0.12 a day, about $3.70 a month (estimate: 4.5 YouTube videos, 1 Instagram post and 0.5 LinkedIn posts a day). December should end near $6.50. Measuring `ck5` and `tk3` cost about $1.65 more on a separate capped key (`therecap-eval-mvp`, $3 a month).
+- **Provider caps:** OpenRouter key `therecap-prod` and the Apify account are each capped at $5 a month.
 
 ## Known limits
 
-- Database: 323 MB of the free plan's 500 MB. Compaction on 8 December freed 53 MB without deleting anything. Most of the rest is the old pipeline's review records. Removing them would need the founder, because it deletes production data.
+- Database: 323 MB of the free plan's 500 MB. Compaction on 8 December freed 53 MB without deleting anything. Most of the rest is the old pipeline's review records; removing them needs the founder.
 - Some Instagram posts from the 8 December replay have nothing published because every item failed the check. Health shows `failing` for takeaways or keywords while any post from the last day is like that.
-- The labelled test set has 10 videos, labelled by an agent.
-- `scripts/flow9-readiness.mjs` still expects the retired jobs worker. It is unused.
+- The labelled test set has 10 videos, labelled by an agent. `scripts/flow9-readiness.mjs` still expects the retired jobs worker; it is unused.

@@ -39,7 +39,6 @@
 - **8 December, step-by-step guides (founder’s guide thread).** The guide check saves and displays the full sequence separately on the source card when the imported evidence supports it.
 
 - **8 December, Instagram media analysis (founder’s Instagram thread).** Verified reels, carousels and photos and replayed all 25 archive posts and one failed reel ([results](docs/evidence/2026-12-08-instagram-replay.md)). Oversized reels are processed in full (#128).
-
 - **8 December, public Instagram and LinkedIn posts.** Discovery checks followed profiles daily within its budget. Cards and recaps use checked findings with quotes and original post links (#122, #123).
 - **8 December, readers on Pipeline v2.**
   - Cards and the Daily recap service read the new published items, and the switch is on (#110).
@@ -52,7 +51,6 @@
   - Database compacted from 376 MB to 323 MB.
 - **8 December, checker `ck4` and health.** On the 23 newest videos, takeaways passing rose from 43% to 67% and no video is left without takeaways; `ck4` also catches beliefs stated as facts (#119). `/api/health?pipeline=v2` reports Pipeline v2 health (#120).
 - **8 December, MVP done.** Signed-in review at 1440 and 390: 37 cards, recap with timestamped quotes, no sideways scrolling. Settings copy fixed (#117).
-- **8 December, spending.** The new pipeline's budgets total $5.90 a month. The AI services use OpenRouter key `therecap-prod`, capped at $5 a month.
 - **5 December, phases 0 to 2.**
   - The founder approved decisions 1 to 5, and all six services went live.
   - The owner review screen was added (#104).
