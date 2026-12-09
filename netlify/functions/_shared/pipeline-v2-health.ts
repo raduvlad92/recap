@@ -18,9 +18,11 @@ export interface PipelineV2Facts {
   videos: Array<{ video_id: string; is_short: boolean | null; discovered_at: string }>;
   /** Transcripts of those videos. */
   transcripts: Array<{ video_id: string; status: string; ready_at: string | null }>;
-  /** Video IDs with at least one published takeaway / keyword, among the ready ones. */
-  publishedTakeaways: Set<string>;
-  publishedKeywords: Set<string>;
+  /** Video IDs whose takeaways / keywords have a current check result (published or not), among the
+   * recently ready ones. A post whose items all failed the check was still analysed; only items that
+   * were never checked mean the stage is stuck. */
+  checkedTakeaways: Set<string>;
+  checkedKeywords: Set<string>;
   /** Spend rows of the current UTC month. */
   spend: Array<{ service: string; usd: number | string }>;
   readers: Array<{ user_id: string; settings: unknown; sources: unknown; followed: unknown }>;
@@ -39,6 +41,14 @@ const ANALYSIS_GRACE = HOUR;
 const RECAP_GRACE = 15 * MINUTE;
 const FINAL_TRANSCRIPT = new Set(['ready', 'short', 'no_captions', 'unavailable']);
 
+/** Ready transcripts old enough to have been analysed and checked, and recent enough to matter. */
+function analysedTranscripts(transcripts: PipelineV2Facts['transcripts'], now: number) {
+  return transcripts.filter(t => {
+    const ready = t.ready_at ? Date.parse(t.ready_at) : NaN;
+    return t.status === 'ready' && now - ready > ANALYSIS_GRACE && now - ready < 24 * HOUR;
+  });
+}
+
 /** The checks that fail, from facts read at `now`. Pure, so it is tested without a database. */
 export function failingChecks(facts: PipelineV2Facts, now: number): PipelineV2Check[] {
   const failing = new Set<PipelineV2Check>();
@@ -54,11 +64,11 @@ export function failingChecks(facts: PipelineV2Facts, now: number): PipelineV2Ch
   const settled = facts.videos.filter(v => v.is_short !== true && now - at(v.discovered_at) > TRANSCRIPT_GRACE);
   if (!service('transcripts')?.enabled || settled.some(v => !FINAL_TRANSCRIPT.has(transcripts.get(v.video_id)?.status ?? ''))) failing.add('transcripts');
 
-  // Every video whose transcript became ready in the last day (and over an hour ago) has published takeaways and keywords.
-  const analysed = facts.transcripts.filter(t => t.status === 'ready' && now - at(t.ready_at) > ANALYSIS_GRACE && now - at(t.ready_at) < 24 * HOUR);
+  // Every video whose transcript became ready in the last day (and over an hour ago) has checked takeaways and keywords.
+  const analysed = analysedTranscripts(facts.transcripts, now);
   const checker = service('checker')?.enabled;
-  if (!service('takeaways')?.enabled || !checker || analysed.some(t => !facts.publishedTakeaways.has(t.video_id))) failing.add('takeaways');
-  if (!service('keywords')?.enabled || !checker || analysed.some(t => !facts.publishedKeywords.has(t.video_id))) failing.add('keywords');
+  if (!service('takeaways')?.enabled || !checker || analysed.some(t => !facts.checkedTakeaways.has(t.video_id))) failing.add('takeaways');
+  if (!service('keywords')?.enabled || !checker || analysed.some(t => !facts.checkedKeywords.has(t.video_id))) failing.add('keywords');
 
   // No paid service has reached its monthly budget (a service stops there).
   const spent = new Map<string, number>();
@@ -104,14 +114,13 @@ export async function readPipelineV2Facts(db: DB, now: number): Promise<Pipeline
   ]);
   const transcripts = videos.length ? await read<PipelineV2Facts['transcripts'][number]>(db.from('pipeline_transcripts')
     .select('video_id,status,ready_at').in('video_id', videos.map(v => v.video_id))) : [];
-  const ready = transcripts.filter(t => t.status === 'ready').map(t => t.video_id);
-  const [takeaways, keywords] = ready.length ? await Promise.all([
-    read<{ video_id: string }>(db.from('pipeline_published_takeaways').select('video_id').in('video_id', ready)),
-    read<{ video_id: string }>(db.from('pipeline_published_keywords').select('video_id').in('video_id', ready)),
-  ]) : [[], []];
+  const analysed = analysedTranscripts(transcripts, now).map(t => t.video_id);
+  const checked = (itemType: 'takeaway' | 'keyword') => read<{ video_id: string }>(db.from('pipeline_current_verdicts')
+    .select('video_id').eq('item_type', itemType).in('video_id', analysed).limit(5000));
+  const [takeaways, keywords] = analysed.length ? await Promise.all([checked('takeaway'), checked('keyword')]) : [[], []];
   return {
     services, channels, videos, transcripts, spend, readers, recaps,
-    publishedTakeaways: new Set(takeaways.map(r => r.video_id)), publishedKeywords: new Set(keywords.map(r => r.video_id)),
+    checkedTakeaways: new Set(takeaways.map(r => r.video_id)), checkedKeywords: new Set(keywords.map(r => r.video_id)),
   };
 }
 
