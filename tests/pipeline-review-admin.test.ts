@@ -23,17 +23,38 @@ describe('pipeline owner reviews through the private admin handler', () => {
     expect(db).not.toHaveBeenCalled();
   });
 
-  it('loads the private queue only and paginates it', async () => {
+  const tables = (expired: { count: number | null; error: unknown }) => {
     const query = { select: vi.fn().mockReturnThis(), order: vi.fn().mockReturnThis(), range: vi.fn().mockReturnThis(),
       overrideTypes: vi.fn().mockResolvedValue({ data: [], count: 21, error: null }) };
-    const from = vi.fn().mockReturnValue(query);
+    const counts = { eq: vi.fn().mockReturnThis(), gte: vi.fn().mockReturnThis(),
+      then: (resolve: (value: unknown) => unknown) => resolve(expired) };
+    const verdicts = { select: vi.fn().mockReturnValue(counts) };
+    const services = { select: vi.fn().mockReturnThis(), eq: vi.fn().mockReturnThis(),
+      maybeSingle: vi.fn().mockResolvedValue({ data: { settings: { reviewQueueCap: 4 } }, error: null }) };
+    const from = vi.fn((name: string) => name === 'pipeline_verdicts' ? verdicts : name === 'pipeline_services' ? services : query);
+    return { query, counts, from };
+  };
+
+  it('loads the private queue only, paginates it, and says how many items expired', async () => {
+    const { query, counts, from } = tables({ count: 3, error: null });
     const response = await createAdminHandler({ authorize: async () => 'owner', db: (() => ({ from })) as never })(
       new Request(endpoint + '&page=1&status=pass'),
     );
     expect(from).toHaveBeenCalledWith('pipeline_owner_review_queue');
     expect(query.range).toHaveBeenCalledWith(20, 39);
+    expect(counts.eq).toHaveBeenCalledWith('decision_reason', 'expired, low confidence');
     expect(response.headers.get('cache-control')).toBe('no-store');
-    expect(await response.json()).toEqual({ pipelineReviews: [], total: 21, page: 1, pageSize: 20 });
+    expect(await response.json()).toEqual({
+      pipelineReviews: [], total: 21, page: 1, pageSize: 20,
+      pipelineExpiry: { maxAgeHours: 24, cap: 4, expired: 3, expiredLast24h: 3 },
+    });
+  });
+
+  it('still loads the queue when the expiry count cannot be read', async () => {
+    const { from } = tables({ count: null, error: { message: 'missing column' } });
+    const response = await createAdminHandler({ authorize: async () => 'owner', db: (() => ({ from })) as never })(new Request(endpoint));
+    expect(response.status).toBe(200);
+    expect(await response.json()).toMatchObject({ total: 21, pipelineExpiry: null });
   });
 
   it('persists the selected decision against the exact verdict without rounding the ID', async () => {

@@ -1,4 +1,4 @@
-# Current status · 9 December 2026
+# Current status · 10 December 2026
 
 One page, edited in place. The running log up to 4 December is in [docs/archive](docs/archive/STATUS-2026-10-15-to-2026-12-04.md).
 
@@ -30,8 +30,9 @@ On 5 December the founder approved rebuilding collection and analysis as indepen
 - **Active versions (9 December):**
   - Takeaways `tk3`, written by claude-haiku-5.5, for new videos. Older videos keep `tk2` (Sonnet) unless fewer than 2 of their takeaways passed; those 27 were re-written with `tk3` for $0.05 (YouTube 84% pass, Instagram 94%). On the 20 newest videos `tk3` publishes 4.25 takeaways per video at 87%, every video with at least 2 (`tk2`: 2.7 at 66%, 14 of 20).
   - Checker `ck5`: its confidence is how likely an item is accurate, so items at 50% or more publish and only those below go to the owner (Administration → Pipeline v2 review). It raised published keywords from 593 to 663 and cut the owner's queue from 24 to 5.
+  - **The owner's queue drains itself (10 December).** An item below 50% that nobody decides within 24 hours is rejected automatically, never published, and kept with the reason "expired, low confidence". At most 5 wait; a sixth rejects the oldest. The checker does this on its schedule with no model calls. The admin review screen and `/api/health?pipeline=v2` (`review`: waiting, expired) show the counts, and health fails `review` if the queue ever piles up.
 - **Step-by-step guides are paused** (9 December) to fund the checker; 9 guide runs had failed with "Invalid guide citation or step order".
-- **Health:** `/api/health?pipeline=v2` reports `ok` or `failing` with the names of failing checks. Plain `/api/health` reads no database.
+- **Health:** `/api/health?pipeline=v2` reports `ok` or `failing` with the names of failing checks, plus the owner queue's counts. Plain `/api/health` reads no database.
 - **Same-video comparison** against the old pipeline ([details](docs/pipeline/COMPARISON.md)): 2.56 takeaways per video at 74% supported (old 1.56, 64%), $0.036 per video (old $0.144), under 30 minutes (old about 65 hours).
 - **December budgets:** checker $3.00, takeaways $2.10, discovery $1.20, transcripts $0.80, keywords $0.30, guides $0.26 (paused): $7.66, down from $9.15, covering the 8 December backfill. From 1 January the split is $5.00 (see PLAN).
 - **Actual spend:** December so far is $3.50 (`pipeline_spend`), mostly the 8 December one-offs (7-day backfill, Instagram replay, `ck4` re-check). The steady run rate is about $0.12 a day, about $3.70 a month (estimate: 4.5 YouTube videos, 1 Instagram post and 0.5 LinkedIn posts a day). December should end near $6.50. Measuring `ck5` and `tk3` cost about $1.65 more on a separate key (`therecap-eval-mvp`), disabled on 9 December when measurement ended. Both keys count toward the $5 project total ($4.11 so far this month).

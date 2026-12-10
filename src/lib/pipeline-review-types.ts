@@ -17,3 +17,12 @@ export interface PipelineReview extends PipelineReviewIdentity {
 }
 
 export type PipelineReviewDecision = 'approve' | 'reject';
+
+/** How the queue drains itself: undecided items are rejected after maxAgeHours, and the oldest when more than cap wait. */
+export interface PipelineReviewExpiry {
+  maxAgeHours: number;
+  cap: number;
+  /** Items rejected automatically, all time and in the last 24 hours. */
+  expired: number;
+  expiredLast24h: number;
+}

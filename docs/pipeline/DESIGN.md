@@ -50,8 +50,8 @@ All tables live in `public` with a `pipeline_` prefix, row-level security on, no
 - `pipeline_analysis_runs` — one row per (service, video, version): status, lease, retry schedule, model, cost, error.
 - `pipeline_takeaways` — up to 10 per video and version: text, cited segment range, quote inserted by code, start time.
 - `pipeline_keywords` — per video and version: name, kind, relevance, cited segments.
-- `pipeline_verdicts` — checker result per item and checker version: `pass`, `borderline` or `fail`, confidence, reasons, optional owner decision.
-- `pipeline_owner_review_queue` — private admin queue for undecided borderline verdicts on active versions. The queue reads the exact cited transcript segments and records the owner's decision on the verdict.
+- `pipeline_verdicts` — checker result per item and checker version: `pass`, `borderline` or `fail`, confidence, reasons, optional owner decision, and `decision_reason` when the checker decided for the owner (`expired, low confidence`).
+- `pipeline_owner_review_queue` — private admin queue for undecided borderline verdicts on active versions. The queue reads the exact cited transcript segments and records the owner's decision on the verdict. It drains itself: on its 10-minute schedule and after each batch, the checker rejects any item nobody decided within `settings.reviewMaxAgeHours` (24), and the oldest items while more than `settings.reviewQueueCap` (5) wait. Those are never published and keep the reason `expired, low confidence`; an owner decision made first wins.
 - `pipeline_published_takeaways`, `pipeline_published_keywords` — views of the active versions that passed, or that the owner approved.
 
 ## Accuracy rules
