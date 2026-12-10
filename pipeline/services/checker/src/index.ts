@@ -2,8 +2,10 @@ import { postgresAnalysisStore } from '../../../shared/analysis';
 import { dbFromEnv, eq } from '../../../shared/db';
 import { errorMessage, log } from '../../../shared/log';
 import { readySegments } from '../../../shared/postgres-analysis';
+import { loadService } from '../../../shared/service';
 import { parseMessage, type BaseEnv, type DraftKind, type PipelineMessage } from '../../../shared/types';
 import { runChecks, sweepChecks, type CheckerDeps, type KeywordItem, type TakeawayItem } from './checker';
+import { EXPIRED_REASON, expireOwnerReviews, type WaitingReview } from './expiry';
 
 export interface Env extends BaseEnv {
   OPENROUTER_API_KEY: string;
@@ -33,6 +35,28 @@ function deps(env: Env): CheckerDeps {
   };
 }
 
+/** Reject borderline items nobody decided in time, and keep the owner's queue under its cap.
+ * Runs whether or not the checker is switched on; a failure only skips this pass. */
+async function expireReviews(env: Env): Promise<void> {
+  const db = dbFromEnv(env);
+  try {
+    const result = await expireOwnerReviews({
+      service: () => loadService(db, 'checker'),
+      now: () => new Date(),
+      reviews: {
+        waiting: () => db.select<WaitingReview>('pipeline_owner_review_queue',
+          'select=item_type,item_id,checker_version,created_at&order=created_at.asc,item_type.asc,item_id.asc&limit=1000'),
+        expire: async (r, at) => (await db.update('pipeline_verdicts',
+          `${eq('item_type', r.item_type)}&${eq('item_id', r.item_id)}&${eq('checker_version', r.checker_version)}&verdict=eq.borderline&owner_decision=is.null`,
+          { owner_decision: 'reject', owner_decided_at: at.toISOString(), decision_reason: EXPIRED_REASON })).length > 0,
+      },
+    });
+    if (result.expired) log('checker', 'owner_reviews_expired', result);
+  } catch (error) {
+    log('checker', 'owner_review_expiry_failed', { error: errorMessage(error) });
+  }
+}
+
 export default {
   async queue(batch, env): Promise<void> {
     const drafts = batch.messages.flatMap(m => {
@@ -46,8 +70,10 @@ export default {
       log('checker', 'queue_batch_failed', { error: errorMessage(error) });
       batch.retryAll({ delaySeconds: 300 });
     }
+    await expireReviews(env);
   },
   async scheduled(_controller, env): Promise<void> {
-    await sweepChecks(deps(env));
+    // Expire after the sweep, so items it just added count toward the cap at once.
+    try { await sweepChecks(deps(env)); } finally { await expireReviews(env); }
   },
 } satisfies ExportedHandler<Env, PipelineMessage>;

@@ -1,20 +1,25 @@
 import type { PipelineReview, PipelineReviewDecision, PipelineReviewIdentity } from '../../../src/lib/pipeline-review-types';
 import { database } from './admin-data';
+import { reviewExpiry } from './pipeline-review-expiry';
 import { CollectionError } from './security';
 
 type Database = ReturnType<typeof database>;
 const pageSize = 20;
 
-export async function listPipelineReviews(db: Database, page: number) {
-  const { data, count, error } = await db.from('pipeline_owner_review_queue')
-    .select('item_type,item_id,checker_version,revision,item,video_title,video_url,confidence,segment_ids,cited_segments,reasons', { count: 'exact' })
-    .order('created_at').order('item_type').order('item_id')
-    .range(page * pageSize, (page + 1) * pageSize - 1)
-    .overrideTypes<PipelineReview[], { merge: false }>();
+export async function listPipelineReviews(db: Database, page: number, now = Date.now()) {
+  // The expiry summary is informational: if it cannot be read, the queue still loads.
+  const [{ data, count, error }, pipelineExpiry] = await Promise.all([
+    db.from('pipeline_owner_review_queue')
+      .select('item_type,item_id,checker_version,revision,item,video_title,video_url,confidence,segment_ids,cited_segments,reasons', { count: 'exact' })
+      .order('created_at').order('item_type').order('item_id')
+      .range(page * pageSize, (page + 1) * pageSize - 1)
+      .overrideTypes<PipelineReview[], { merge: false }>(),
+    reviewExpiry(db, now).catch(() => null),
+  ]);
   if (error || !data || count === null) {
     throw new CollectionError(502, 'pipeline_review_read_failed', 'The pipeline review queue could not be read. Try again.');
   }
-  return { pipelineReviews: data, total: count, page, pageSize };
+  return { pipelineReviews: data, total: count, page, pageSize, pipelineExpiry };
 }
 
 export async function decidePipelineReview(db: Database, body: Record<string, unknown>) {

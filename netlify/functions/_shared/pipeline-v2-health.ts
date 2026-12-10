@@ -1,17 +1,26 @@
-/** Pipeline v2 health for GET /api/health?pipeline=v2: one status and the names
- * of the checks that fail. Public, so it carries no reader, video or spending
- * detail. Reads are service-role and cached per isolate for five minutes. */
+/** Pipeline v2 health for GET /api/health?pipeline=v2: one status, the names
+ * of the checks that fail, and the owner review queue's counts. Public, so it
+ * carries no reader, video or spending detail. Reads are service-role and
+ * cached per isolate for five minutes. */
 import { database } from './admin-data';
 import { briefingCycle } from './daily-briefing';
+import { expiredCounts, expiryLimits, type ExpiredCounts } from './pipeline-review-expiry';
 import { followedChannels } from './reader-videos';
 
-export type PipelineV2Check = 'discovery' | 'transcripts' | 'takeaways' | 'keywords' | 'budget' | 'recap';
-export const PIPELINE_V2_CHECKS: readonly PipelineV2Check[] = ['discovery', 'transcripts', 'takeaways', 'keywords', 'budget', 'recap'];
+export type PipelineV2Check = 'discovery' | 'transcripts' | 'takeaways' | 'keywords' | 'budget' | 'recap' | 'review';
+export const PIPELINE_V2_CHECKS: readonly PipelineV2Check[] = ['discovery', 'transcripts', 'takeaways', 'keywords', 'budget', 'recap', 'review'];
 
-export interface PipelineV2Health { status: 'ok' | 'failing' | 'unavailable'; failing: PipelineV2Check[]; checkedAt: string }
+/** The owner's queue: items waiting now, and items the checker rejected automatically (all time, last 24 hours). */
+export interface PipelineV2Review { waiting: number; expired: number; expiredLast24h: number }
+
+export interface PipelineV2Health {
+  status: 'ok' | 'failing' | 'unavailable'; failing: PipelineV2Check[]; checkedAt: string;
+  /** Present when the database was read. */
+  review?: PipelineV2Review;
+}
 
 export interface PipelineV2Facts {
-  services: Array<{ name: string; enabled: boolean; monthly_budget_usd: number | string }>;
+  services: Array<{ name: string; enabled: boolean; monthly_budget_usd: number | string; settings?: unknown }>;
   /** Enabled channels only. */
   channels: Array<{ channel_id: string; last_checked_at: string | null }>;
   /** Videos discovered in the last 48 hours. */
@@ -35,6 +44,8 @@ export interface PipelineV2Facts {
   readers: Array<{ user_id: string; settings: unknown; sources: unknown; followed: unknown }>;
   /** Recap rows of the last three local days. */
   recaps: Array<{ reader_id: string; local_date: string }>;
+  /** Undecided borderline items waiting for the owner, and automatic rejections. */
+  reviews: { waiting: Array<{ created_at: string }> } & ExpiredCounts;
 }
 
 const MINUTE = 60_000, HOUR = 60 * MINUTE;
@@ -47,6 +58,8 @@ const ANALYSIS_GRACE = HOUR;
 /** The recap service runs every five minutes. */
 const RECAP_GRACE = 15 * MINUTE;
 const FINAL_TRANSCRIPT = new Set(['ready', 'short', 'no_captions', 'unavailable']);
+/** The checker expires owner reviews every ten minutes. */
+const EXPIRY_GRACE = 30 * MINUTE;
 
 /** Ready transcripts old enough to have been analysed and checked, and recent enough to matter. */
 function analysedTranscripts(transcripts: PipelineV2Facts['transcripts'], now: number) {
@@ -101,6 +114,11 @@ export function failingChecks(facts: PipelineV2Facts, now: number): PipelineV2Ch
   });
   if (!service('recap')?.enabled || missingRecap) failing.add('recap');
 
+  // The owner's queue drains itself: no item waits past its limit, and no more than the cap wait.
+  const { maxAgeHours, cap } = expiryLimits(service('checker')?.settings);
+  const waiting = facts.reviews.waiting;
+  if (waiting.length > cap || waiting.some(r => !(now - at(r.created_at) <= maxAgeHours * HOUR + EXPIRY_GRACE))) failing.add('review');
+
   return PIPELINE_V2_CHECKS.filter(check => failing.has(check));
 }
 
@@ -116,7 +134,7 @@ export async function readPipelineV2Facts(db: DB, now: number): Promise<Pipeline
   const since = (ms: number) => new Date(now - ms).toISOString();
   const monthStart = new Date(Date.UTC(new Date(now).getUTCFullYear(), new Date(now).getUTCMonth(), 1)).toISOString();
   const [services, channels, videos, spend, readers, recaps] = await Promise.all([
-    read<PipelineV2Facts['services'][number]>(db.from('pipeline_services').select('name,enabled,monthly_budget_usd')),
+    read<PipelineV2Facts['services'][number]>(db.from('pipeline_services').select('name,enabled,monthly_budget_usd,settings')),
     read<PipelineV2Facts['channels'][number]>(db.from('pipeline_channels').select('channel_id,last_checked_at').eq('enabled', true)),
     read<PipelineV2Facts['videos'][number]>(db.from('pipeline_videos').select('video_id,is_short,discovered_at').gte('discovered_at', since(48 * HOUR)).limit(1000)),
     read<PipelineV2Facts['spend'][number]>(db.from('pipeline_spend').select('service,usd').gte('created_at', monthStart).limit(10000)),
@@ -124,6 +142,10 @@ export async function readPipelineV2Facts(db: DB, now: number): Promise<Pipeline
       .select('user_id,settings:state->settings,sources:state->customSources,followed:state->followedSourceIds').limit(2000)),
     read<PipelineV2Facts['recaps'][number]>(db.from('daily_briefings').select('reader_id,local_date')
       .gte('local_date', new Date(now - 3 * 24 * HOUR).toISOString().slice(0, 10)).limit(10000)),
+  ]);
+  const [waiting, expired] = await Promise.all([
+    read<{ created_at: string }>(db.from('pipeline_owner_review_queue').select('created_at').limit(1000)),
+    expiredCounts(db, now),
   ]);
   const transcripts = videos.length ? await read<PipelineV2Facts['transcripts'][number]>(db.from('pipeline_transcripts')
     .select('video_id,status,ready_at').in('video_id', videos.map(v => v.video_id))) : [];
@@ -140,7 +162,7 @@ export async function readPipelineV2Facts(db: DB, now: number): Promise<Pipeline
     ? await Promise.all([checked('takeaway'), checked('keyword'), drafts(), runs()]) : [[], [], [], []];
   const ids = <T extends { video_id: string }>(rows: T[], keep: (row: T) => boolean) => new Set(rows.filter(keep).map(r => r.video_id));
   return {
-    services, channels, videos, transcripts, spend, readers, recaps,
+    services, channels, videos, transcripts, spend, readers, recaps, reviews: { waiting, ...expired },
     checkedTakeaways: ids(takeaways, () => true), checkedKeywords: ids(keywords, () => true),
     draftedTakeaways: ids(drafted, r => (r.pipeline_takeaways?.length ?? 0) > 0),
     draftedKeywords: ids(drafted, r => (r.pipeline_keywords?.length ?? 0) > 0),
@@ -159,7 +181,11 @@ export async function pipelineV2Health(options: { now?: () => number; db?: () =>
   try {
     const facts = await readPipelineV2Facts((options.db ?? database)(), now);
     const failing = failingChecks(facts, now);
-    value = { status: failing.length ? 'failing' : 'ok', failing, checkedAt: new Date(now).toISOString() };
+    const { waiting, expired, expiredLast24h } = facts.reviews;
+    value = {
+      status: failing.length ? 'failing' : 'ok', failing, checkedAt: new Date(now).toISOString(),
+      review: { waiting: waiting.length, expired, expiredLast24h },
+    };
   } catch {
     value = { status: 'unavailable', failing: [], checkedAt: new Date(now).toISOString() };
     keep = MINUTE;

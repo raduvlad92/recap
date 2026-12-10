@@ -1,5 +1,5 @@
 import { useRef, useState } from 'react';
-import type { PipelineReview, PipelineReviewDecision } from '../lib/pipeline-review-types';
+import type { PipelineReview, PipelineReviewDecision, PipelineReviewExpiry } from '../lib/pipeline-review-types';
 import { formatTimestamp, getVideoTimestampUrl } from '../lib/video';
 import './analysis-reviews.css';
 
@@ -10,6 +10,20 @@ interface Props {
 
 const percentage = new Intl.NumberFormat(undefined, { style: 'percent', maximumFractionDigits: 1 });
 const reviewKey = (review: PipelineReview) => `${review.item_type}:${review.item_id}:${review.checker_version}`;
+
+const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
+
+/** How the queue drains itself, and how many items it rejected automatically. */
+export function PipelineReviewExpiryNote({ expiry }: { expiry: PipelineReviewExpiry | null | undefined }) {
+  if (expiry === undefined) return null;
+  if (expiry === null) return <p className="ra-note">Undecided items are rejected automatically and never published. The count of those is unavailable right now.</p>;
+  const limit = expiry.cap === 0 ? 'No item waits here.'
+    : `At most ${plural(expiry.cap, 'item waits', 'items wait')} here; a newer one rejects the oldest the same way.`;
+  return <p className="ra-note">
+    Items nobody decides within {plural(expiry.maxAgeHours, 'hour', 'hours')} are rejected automatically and never published. {limit}{' '}
+    <strong>Rejected automatically: {expiry.expired} so far, {expiry.expiredLast24h} in the last 24 hours.</strong>
+  </p>;
+}
 
 export function PipelineReviews({ reviews, onDecision }: Props) {
   const pending = useRef(false);

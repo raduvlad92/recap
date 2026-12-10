@@ -27,6 +27,7 @@ function healthy(): PipelineV2Facts {
       sources: [{ id: 's1', platform: 'YouTube', url: `https://www.youtube.com/channel/${CHANNEL}` }], followed: ['s1'],
     }],
     recaps: [{ reader_id: 'reader-1', local_date: '2026-12-08' }],
+    reviews: { waiting: [{ created_at: ago(23 * 60) }, { created_at: ago(5) }], expired: 6, expiredLast24h: 2 },
   };
 }
 
@@ -90,6 +91,18 @@ describe('Pipeline v2 health checks', () => {
     expect(failingChecks(facts, NOW)).toEqual([]);
   });
 
+  it('fails the review check when the owner queue piles up or an item outlives its limit', () => {
+    const facts = healthy();
+    facts.reviews.waiting = Array.from({ length: 6 }, () => ({ created_at: ago(5) }));
+    expect(failingChecks(facts, NOW)).toEqual(['review']);
+    facts.reviews.waiting = [{ created_at: ago(25 * 60) }];
+    expect(failingChecks(facts, NOW)).toEqual(['review']);
+    facts.services.find(s => s.name === 'checker')!.settings = { reviewMaxAgeHours: 48, reviewQueueCap: 10 };
+    expect(failingChecks(facts, NOW)).toEqual([]);
+    facts.reviews.waiting = Array.from({ length: 10 }, () => ({ created_at: ago(5) }));
+    expect(failingChecks(facts, NOW)).toEqual([]);
+  });
+
   it('fails a stage whose service is switched off', () => {
     const facts = healthy();
     facts.services.find(s => s.name === 'recap')!.enabled = false;
@@ -107,11 +120,11 @@ describe('pipelineV2Health', () => {
     expect(result).toEqual({ status: 'unavailable', failing: [], checkedAt: new Date(NOW).toISOString() });
   });
 
-  it('reports only a status, check names and the time', async () => {
+  it('reports only a status, check names, the time and the review queue counts', async () => {
     const table = (rows: unknown[]) => {
       const query: Record<string, unknown> = {};
       for (const method of ['select', 'eq', 'gte', 'limit', 'in']) query[method] = () => query;
-      query.then = (resolve: (value: unknown) => unknown) => resolve({ data: rows, error: null });
+      query.then = (resolve: (value: unknown) => unknown) => resolve({ data: rows, count: rows.length, error: null });
       return query;
     };
     const facts = healthy();
@@ -121,10 +134,14 @@ describe('pipelineV2Health', () => {
       pipeline_transcripts: facts.transcripts,
       pipeline_current_verdicts: [{ video_id: 'v1' }],
       pipeline_analysis_runs: [{ video_id: 'v1', service: 'takeaways' }, { video_id: 'v1', service: 'keywords' }],
+      pipeline_owner_review_queue: facts.reviews.waiting, pipeline_verdicts: [{ item_id: 1 }],
     };
     const db = () => ({ from: (name: string) => table(rows[name] ?? []) });
     const result = await pipelineV2Health({ now: () => NOW, db: db as never });
-    expect(result).toEqual({ status: 'failing', failing: ['recap'], checkedAt: new Date(NOW).toISOString() });
+    expect(result).toEqual({
+      status: 'failing', failing: ['recap'], checkedAt: new Date(NOW).toISOString(),
+      review: { waiting: 2, expired: 1, expiredLast24h: 1 },
+    });
   });
 });
 

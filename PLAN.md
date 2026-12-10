@@ -31,6 +31,7 @@
 
 ## Done
 
+- **10 December, the owner's queue drains itself (therecap post-MVP fix).** Items below 50% that nobody decides within 24 hours, or past 5 waiting, are rejected automatically and never published (migration 0008). Counts show in the admin review screen and in `/api/health?pipeline=v2`.
 - **9 December, Pipeline v2 at about $3.70 a month and the owner queue (therecap MVP lane).**
   - Checker `ck5` (#132): items at 50% or more publish, as the owner decided on 4 December. The owner queue went from 24 to 5, and keyword checks now see the passage that names the keyword.
   - Takeaways `tk3` (#133): Haiku 5.5 writes up to 7 drafts, keeps hedges and applies the checker's rules while drafting. It is live for new videos, and older videos keep `tk2` through `fallbackVersions` (migration 0007).
