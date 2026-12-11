@@ -23,8 +23,9 @@ export interface RecapVideo {
   publishedAt: string;
   /** The video was published before this period but had no published takeaways at the previous recap. */
   late: boolean;
-  /** `missing`: no usable transcript (no captions, unavailable, failed). */
-  content: 'ready' | 'pending' | 'missing';
+  /** `missing`: no usable transcript yet (no captions, unavailable, failed). `skipped`: none is coming
+   * (shared/transcript-skip.ts); the update is left out of the recap's coverage and only counted. */
+  content: 'ready' | 'pending' | 'missing' | 'skipped';
   /** `done`: the checker decided every takeaway (none may have passed); `pending`: checking or owner review still open. */
   checked: 'pending' | 'done';
   textSha256: string | null;
@@ -94,7 +95,10 @@ export function interestScore(video: Pick<RecapVideo, 'title' | 'keywords'>, wor
 
 const plural = (count: number, one: string, many: string) => `${count} ${count === 1 ? one : many}`;
 
-export function composeRecap(input: RecapInput): { status: RecapStatus; snapshot: RecapSnapshot } {
+export function composeRecap(recapInput: RecapInput): { status: RecapStatus; snapshot: RecapSnapshot } {
+  // Updates skipped for having no transcript do not count toward coverage, so they cannot make the recap partial.
+  const skipped = recapInput.videos.filter(video => video.content === 'skipped' && !video.takeaways.length).length;
+  const input = { ...recapInput, videos: recapInput.videos.filter(video => video.content !== 'skipped' || video.takeaways.length) };
   const words = interestWords(input.settings.interests);
   const withFindings = input.videos.filter(video => video.takeaways.length > 0);
   const ranked = withFindings
@@ -140,11 +144,12 @@ export function composeRecap(input: RecapInput): { status: RecapStatus; snapshot
 
   const notice: string[] = [];
   if (topics.length) notice.push('Each takeaway passed an independent check against its source evidence. Open a source to see the quote.');
-  if (status === 'quiet') notice.push('No new updates from the channels checked in this period.');
+  if (status === 'quiet') notice.push(skipped ? 'No other updates from the channels checked in this period.' : 'No new updates from the channels checked in this period.');
   if (more) notice.push(`${plural(more, 'more update', 'more updates')} with checked takeaways ${more === 1 ? 'is' : 'are'} listed under all updates.`);
   if (pending) notice.push(`${plural(pending, 'update is', 'updates are')} still being checked and will appear in a later recap.`);
   if (nonePassed) notice.push(`${plural(nonePassed, 'update has', 'updates have')} no takeaway that passed the check; ${nonePassed === 1 ? 'it is' : 'they are'} listed under all updates.`);
   if (missing) notice.push(`${plural(missing, 'update has', 'updates have')} no usable source content.`);
+  if (skipped) notice.push(`${plural(skipped, 'update was', 'updates were')} skipped because no transcript could be made.`);
 
   return {
     status,

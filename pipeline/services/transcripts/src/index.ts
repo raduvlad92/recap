@@ -63,7 +63,7 @@ export function postgresStore(db: Db): TranscriptsStore {
       const run = expectedRunId === undefined ? '' : expectedRunId === null ? '&run_id=is.null' : `&${eq('run_id', expectedRunId)}`;
       await db.update('pipeline_transcripts', inList('video_id', videoIds) + run, patch);
     },
-    staleRequested: before => db.select('pipeline_transcripts', `select=video_id,run_id&status=eq.requested&requested_at=lt.${enc(before)}&limit=100`),
+    staleRequested: before => db.select('pipeline_transcripts', `select=video_id,run_id,attempts&status=eq.requested&requested_at=lt.${enc(before)}&limit=100`),
     recentVideoIds: async (since, limit) => (await db.select<{ video_id: string }>('pipeline_videos',
       `select=video_id&discovered_at=gte.${enc(since)}&is_short=not.is.true&order=discovered_at.desc&limit=${limit}`)).map(r => r.video_id),
   };

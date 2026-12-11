@@ -31,11 +31,22 @@ describe('pipeline owner reviews through the private admin handler', () => {
     const verdicts = { select: vi.fn().mockReturnValue(counts) };
     const services = { select: vi.fn().mockReturnThis(), eq: vi.fn().mockReturnThis(),
       maybeSingle: vi.fn().mockResolvedValue({ data: { settings: { reviewQueueCap: 4 } }, error: null }) };
-    const from = vi.fn((name: string) => name === 'pipeline_verdicts' ? verdicts : name === 'pipeline_services' ? services : query);
+    const skippedRows = [
+      { video_id: 'instagram:Dgx1HFnBFfd', status: 'failed', attempts: 3, error: 'Media extraction returned invalid evidence',
+        next_attempt_at: '2026-12-12T07:20:57Z', updated_at: '2026-12-11T07:20:57Z',
+        pipeline_videos: { title: 'Creators Guess Tech Acronyms', url: 'https://www.instagram.com/p/Dgx1HFnBFfd/' } },
+      { video_id: 'aaaaaaaaaaa', status: 'failed', attempts: 1, error: 'request expired', next_attempt_at: '2026-12-11T08:00:00Z',
+        updated_at: '2026-12-11T07:00:00Z', pipeline_videos: { title: 'Retrying', url: 'https://www.youtube.com/watch?v=aaaaaaaaaaa' } },
+    ];
+    const transcripts = { select: vi.fn().mockReturnThis(), in: vi.fn().mockReturnThis(), gte: vi.fn().mockReturnThis(),
+      order: vi.fn().mockReturnThis(), limit: vi.fn().mockReturnThis(),
+      overrideTypes: vi.fn().mockResolvedValue(expired.error ? { data: null, error: expired.error } : { data: skippedRows, error: null }) };
+    const from = vi.fn((name: string) => name === 'pipeline_verdicts' ? verdicts : name === 'pipeline_services' ? services
+      : name === 'pipeline_transcripts' ? transcripts : query);
     return { query, counts, from };
   };
 
-  it('loads the private queue only, paginates it, and says how many items expired', async () => {
+  it('loads the private queue only, paginates it, and lists expired and skipped items', async () => {
     const { query, counts, from } = tables({ count: 3, error: null });
     const response = await createAdminHandler({ authorize: async () => 'owner', db: (() => ({ from })) as never })(
       new Request(endpoint + '&page=1&status=pass'),
@@ -47,6 +58,10 @@ describe('pipeline owner reviews through the private admin handler', () => {
     expect(await response.json()).toEqual({
       pipelineReviews: [], total: 21, page: 1, pageSize: 20,
       pipelineExpiry: { maxAgeHours: 24, cap: 4, expired: 3, expiredLast24h: 3 },
+      pipelineSkipped: [{
+        video_id: 'instagram:Dgx1HFnBFfd', title: 'Creators Guess Tech Acronyms', url: 'https://www.instagram.com/p/Dgx1HFnBFfd/',
+        reason: 'Media extraction returned invalid evidence.', attempts: 3, retry_at: '2026-12-12T07:20:57Z', updated_at: '2026-12-11T07:20:57Z',
+      }],
     });
   });
 
@@ -54,7 +69,7 @@ describe('pipeline owner reviews through the private admin handler', () => {
     const { from } = tables({ count: null, error: { message: 'missing column' } });
     const response = await createAdminHandler({ authorize: async () => 'owner', db: (() => ({ from })) as never })(new Request(endpoint));
     expect(response.status).toBe(200);
-    expect(await response.json()).toMatchObject({ total: 21, pipelineExpiry: null });
+    expect(await response.json()).toMatchObject({ total: 21, pipelineExpiry: null, pipelineSkipped: null });
   });
 
   it('persists the selected decision against the exact verdict without rounding the ID', async () => {

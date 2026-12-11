@@ -31,6 +31,7 @@
 
 ## Done
 
+- **11 December, one failed transcript no longer makes a recap partial.** After 3 failed attempts an item is "skipped: no transcript": recaps leave it out of coverage and say so in one line, health reports `skipped` separately, and the admin review screen lists it with the reason. One retry a day later still runs, then nothing more. Instagram timestamps written as minutes.seconds are read correctly, and one bad evidence row no longer discards a whole post.
 - **10 December, the owner's queue drains itself (therecap post-MVP fix).** Items below 50% that nobody decides within 24 hours, or past 5 waiting, are rejected automatically and never published (migration 0008). Counts show in the admin review screen and in `/api/health?pipeline=v2`.
 - **9 December, Pipeline v2 at about $3.70 a month and the owner queue (therecap MVP lane).**
   - Checker `ck5` (#132): items at 50% or more publish, as the owner decided on 4 December. The owner queue went from 24 to 5, and keyword checks now see the passage that names the keyword.

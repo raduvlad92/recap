@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { extractMedia, mediaInput, mediaSegments } from '../../../shared/instagram-extraction';
+import { extractMedia, mediaInput, mediaSegments, videoTimes } from '../../../shared/instagram-extraction';
 import type { InstagramAsset } from '../../../shared/instagram-media';
 import { groupInstagramMedia } from '../src/instagram';
 import { postEvidenceRule } from '../../../shared/post-prompts';
@@ -66,5 +66,37 @@ describe('Instagram media evidence', () => {
     expect(() => mediaSegments({ items: [{ ...result.items[0], inspected: false }, result.items[1]] }, assets)).toThrow('incomplete');
     expect(postEvidenceRule('instagram:Abc').toLowerCase()).toContain('caption in the title as context only');
     expect(postEvidenceRule('abcdefghijk')).toBe('');
+  });
+
+  it('reads minutes.seconds timestamps back as seconds and keeps stray times inside the clip', () => {
+    // Seconds for the first minute, then "1", "1.07" (seen live on a 92-second reel).
+    expect(videoTimes([0.2, 33.9, 55, 1, 1.07, 1.3], 92.1)).toEqual([0.2, 33.9, 55, 60, 67, 90]);
+    // The whole clip written as minutes.seconds (a 71-second reel whose times ran 0.01 to 1.07).
+    expect(videoTimes([0, 0.01, 0.27, 0.59, 1.03, 1.07], 71.2)).toEqual([0, 1, 27, 59, 63, 67]);
+    // Ordinary seconds stay as they are, even when most speech is early.
+    expect(videoTimes([0, 0.5, 2, 3.4], 36.3)).toEqual([0, 0.5, 2, 3.4]);
+    expect(videoTimes([0, 4, 12.5, 26], 26.5)).toEqual([0, 4, 12.5, 26]);
+    // A time past the end or missing keeps the previous row's time instead of failing the post.
+    expect(videoTimes([10, 102, 'x', 61], 62.27)).toEqual([10, 10, 10, 61]);
+  });
+
+  it('keeps the usable evidence rows instead of discarding the whole post for one bad row', () => {
+    const reel = { ...video, durationSeconds: 62.27 };
+    const result = { items: [{ index: 1, inspected: true, evidence: [
+      { kind: 'speech', seconds: 2, text: 'What does GPU stand for?' },
+      { kind: 'speech', seconds: 102, text: 'Graphics processing unit.' },
+      { kind: 'speech', seconds: 20, text: '   ' },
+      { kind: 'music', seconds: 21, text: 'Upbeat track' },
+      { kind: 'on_screen_text', seconds: 30, text: 'caption '.repeat(100) },
+    ] }] };
+    const segments = mediaSegments(result, [reel]);
+    expect(segments.map(s => [s.start, s.text.slice(0, 30)])).toEqual([
+      [2, 'Spoken: What does GPU stand fo'], [2, 'Spoken: Graphics processing un'], [30, 'On-screen text: caption captio'],
+    ]);
+    expect(segments[2]!.text).toMatch(/caption…$/);
+    expect(segments[2]!.text.length).toBeLessThanOrEqual('On-screen text: '.length + 701);
+    // Speech claimed for a photo is dropped; nothing usable left still fails.
+    expect(() => mediaSegments({ items: [{ index: 1, inspected: true, evidence: [{ kind: 'speech', seconds: 0, text: 'Hi' }] }] }, [image]))
+      .toThrow('invalid evidence');
   });
 });

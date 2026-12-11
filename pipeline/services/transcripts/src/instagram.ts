@@ -1,11 +1,11 @@
 import { eq, inList, type Db } from '../../../shared/db';
 import { estimateInstagramMedia, type MediaExtractor } from '../../../shared/instagram-extraction';
 import { MAX_INSTAGRAM_ASSETS, type InstagramAsset, type InstagramMedia } from '../../../shared/instagram-media';
-import { backoffMs, log, nextMonthStartIso } from '../../../shared/log';
+import { log, nextMonthStartIso } from '../../../shared/log';
 import { joinedText, sha256Hex } from '../../../shared/segments';
 import type { ServiceRow } from '../../../shared/service';
 import type { Segment } from '../../../shared/types';
-import type { TranscriptsStore } from './transcripts';
+import { retryAt, type TranscriptsStore } from './transcripts';
 
 interface PostRow { video_id: string; instagram_media: InstagramMedia }
 
@@ -63,7 +63,7 @@ export async function prepareInstagram(db: Db, store: TranscriptsStore, extracto
       });
       if (!result.ok) {
         await save({ status: 'failed', error: result.reason, next_attempt_at: 'budgetStop' in result && result.budgetStop ? nextMonthStartIso(now)
-          : attempts < 4 ? new Date(now.getTime() + backoffMs(attempts)).toISOString() : null });
+          : retryAt(attempts, now) });
         log('transcripts', 'instagram_media_failed', { videoId, reason: result.reason });
         break;
       }

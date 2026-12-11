@@ -28,7 +28,7 @@ export function postgresStore(db: Db): RecapStore {
     takeaways: ids => db.select<TakeawayRow>('pipeline_published_takeaways',
       `select=id,video_id,version,position,text,quote,start_seconds&${inList('video_id', ids)}&order=video_id,position`),
     keywords: ids => db.select<KeywordRow>('pipeline_published_keywords', `select=video_id,name,relevance&${inList('video_id', ids)}`),
-    transcripts: ids => db.select<TranscriptRow>('pipeline_transcripts', `select=video_id,status,text_sha256,instagram_evidence&${inList('video_id', ids)}`),
+    transcripts: ids => db.select<TranscriptRow>('pipeline_transcripts', `select=video_id,status,text_sha256,instagram_evidence,attempts,next_attempt_at&${inList('video_id', ids)}`),
     postsWithoutDrafts: async ids => {
       const takeaways = await loadService(db, 'takeaways');
       const version = String(takeaways.settings.activeVersion ?? takeaways.settings.version ?? '');

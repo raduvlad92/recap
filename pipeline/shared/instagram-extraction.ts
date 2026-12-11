@@ -105,6 +105,39 @@ export function estimateInstagramMedia(assets: InstagramAsset[]): number {
   return clips * 0.006 + duration * 0.00006;
 }
 
+/** "1.07" read as minutes and seconds (67), or NaN when it cannot be one. */
+function minutesSeconds(value: number): number {
+  const hundredths = Math.round(value * 100);
+  if (!Number.isFinite(value) || value < 0 || Math.abs(value * 100 - hundredths) > 1e-6 || hundredths % 100 >= 60) return NaN;
+  return Math.floor(hundredths / 100) * 60 + hundredths % 100;
+}
+
+/** Seconds for one video's evidence rows, in order. The model often writes times as minutes.seconds
+ * ("1.07" for 1:07): for the whole clip, or only after the first minute. Those are read back as seconds.
+ * A time that is still missing or past the end keeps the previous row's time, so one stray timestamp
+ * no longer discards the whole post. */
+export function videoTimes(values: unknown[], duration?: number): number[] {
+  const raw = values.map(value => typeof value === 'number' && Number.isFinite(value) && value >= 0 ? value : NaN);
+  const end = duration && duration > 0 ? duration + 1 : 86_400;
+  const max = Math.max(...raw.filter(Number.isFinite), 0);
+  const asMinutes = raw.map(minutesSeconds);
+  const wholeClipInMinutes = !!duration && duration >= 20 && raw.length >= 2 && max > 0 && max < duration / 10
+    && raw.every((value, i) => Number.isNaN(value) || asMinutes[i]! <= end);
+  const times: number[] = [];
+  let previous = 0;
+  for (const [i, value] of raw.entries()) {
+    let time = wholeClipInMinutes ? asMinutes[i]! : value;
+    // Seconds until the first minute, then "1", "1.07": minutes.seconds that continue the timeline.
+    if (!wholeClipInMinutes && Number.isFinite(value) && value < previous - 1 && asMinutes[i]! >= previous - 1 && asMinutes[i]! <= end) time = asMinutes[i]!;
+    if (!Number.isFinite(time) || time > end) time = previous;
+    times.push(Math.round(time * 100) / 100);
+    previous = time;
+  }
+  return times;
+}
+
+const MAX_EVIDENCE_TEXT = 700;
+
 export function mediaSegments(value: unknown, assets: InstagramAsset[], offset = 0, total = assets.length): Segment[] {
   const items = (value as { items?: unknown } | null)?.items;
   if (!Array.isArray(items) || items.length !== assets.length) throw new MediaError('Media extraction did not account for every attachment');
@@ -115,16 +148,19 @@ export function mediaSegments(value: unknown, assets: InstagramAsset[], offset =
       throw new MediaError('Media extraction returned an incomplete attachment');
     }
     const asset = assets[index]!;
-    for (const row of item.evidence) {
+    // Keep the usable rows: a known kind, some text, and no speech claimed for a photo.
+    const rows = (item.evidence as Array<{ kind?: unknown; seconds?: unknown; text?: unknown } | null>).flatMap(row => {
       const kind = row?.kind as keyof typeof labels;
-      const text = typeof row?.text === 'string' ? row.text.replace(/[\x00\s]+/gu, ' ').trim() : '';
-      const start = asset.type === 'video' ? row?.seconds : 0;
-      if (!Object.hasOwn(labels, kind) || !text || text.length > 700 || !Number.isFinite(start) || start < 0 || start > 86_400
-        || (asset.durationSeconds && start > asset.durationSeconds + 1) || (asset.type === 'image' && kind === 'speech')) {
-        throw new MediaError('Media extraction returned invalid evidence');
-      }
-      const label = total > 1 ? `Slide ${offset + index + 1}, ${labels[kind]}` : labels[kind];
-      all.push({ i: all.length + 1, start: Math.round(start * 100) / 100, text: `${label}: ${text}` });
+      let text = typeof row?.text === 'string' ? row.text.replace(/[\x00\s]+/gu, ' ').trim() : '';
+      if (!Object.hasOwn(labels, kind) || !text || (asset.type === 'image' && kind === 'speech')) return [];
+      if (text.length > MAX_EVIDENCE_TEXT) text = text.slice(0, MAX_EVIDENCE_TEXT).replace(/\s+\S*$/u, '') + '…';
+      return [{ kind, text, seconds: row?.seconds }];
+    });
+    if (!rows.length) throw new MediaError('Media extraction returned invalid evidence');
+    const times = asset.type === 'video' ? videoTimes(rows.map(row => row.seconds), asset.durationSeconds) : rows.map(() => 0);
+    for (const [r, row] of rows.entries()) {
+      const label = total > 1 ? `Slide ${offset + index + 1}, ${labels[row.kind]}` : labels[row.kind];
+      all.push({ i: all.length + 1, start: times[r]!, text: `${label}: ${row.text}` });
     }
   }
   return all;
