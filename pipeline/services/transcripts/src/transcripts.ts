@@ -2,6 +2,7 @@ import { SOCIAL_POST_ID } from '../../../shared/source-ids';
 import { youtubeTranscriptInput, TERMINAL_RUN_STATUSES, type ApifyRun, type StartRun } from '../../../shared/apify';
 import { backoffMs, errorMessage, log, nextMonthStartIso } from '../../../shared/log';
 import { numberSetting, stringSetting, type BudgetCheck, type ServiceRow, type SpendEntry } from '../../../shared/service';
+import { TRANSCRIPT_MAX_ATTEMPTS } from '../../../shared/transcript-skip';
 import { VIDEO_ID, type PipelineMessage } from '../../../shared/types';
 import { itemOutcome, itemVideoId } from './items';
 
@@ -28,7 +29,7 @@ export interface TranscriptsStore {
   states(videoIds: string[]): Promise<TranscriptState[]>;
   /** Update transcript rows. `expectedRunId`: undefined = any, null = no run, string = that run only. */
   updateTranscripts(videoIds: string[], patch: Record<string, unknown>, expectedRunId?: string | null): Promise<void>;
-  staleRequested(beforeIso: string): Promise<Array<{ video_id: string; run_id: string | null }>>;
+  staleRequested(beforeIso: string): Promise<Array<{ video_id: string; run_id: string | null; attempts?: number }>>;
   recentVideoIds(sinceIso: string, limit: number): Promise<string[]>;
 }
 
@@ -49,6 +50,11 @@ export interface TranscriptsDeps {
 }
 
 const HOUR = 3_600_000;
+
+/** When to try again after a failed attempt, or null once the last retry (a day later) has failed. */
+export function retryAt(attempts: number, now: Date): string | null {
+  return attempts < TRANSCRIPT_MAX_ATTEMPTS ? new Date(now.getTime() + backoffMs(attempts)).toISOString() : null;
+}
 
 function settings(service: ServiceRow) {
   return {
@@ -105,8 +111,7 @@ export async function requestTranscripts(deps: TranscriptsDeps, videoIds: string
       for (const videoId of chunk) {
         const attempts = states.find(s => s.video_id === videoId)?.attempts ?? 1;
         await deps.store.updateTranscripts([videoId], {
-          status: 'failed', error: message.slice(0, 500), updated_at: now.toISOString(),
-          next_attempt_at: new Date(now.getTime() + backoffMs(attempts)).toISOString(),
+          status: 'failed', error: message.slice(0, 500), updated_at: now.toISOString(), next_attempt_at: retryAt(attempts, now),
         }).catch(() => undefined);
       }
     }
@@ -153,7 +158,7 @@ export async function processRun(deps: TranscriptsDeps, runId: string) {
     if (!item) {
       patch = {
         status: 'failed', error: run.status === 'SUCCEEDED' ? 'not returned by Apify' : `Apify run ${run.status.toLowerCase()}`,
-        next_attempt_at: tries < 4 ? new Date(now.getTime() + backoffMs(tries)).toISOString() : null,
+        next_attempt_at: retryAt(tries, now),
       };
     } else {
       const outcome = await itemOutcome(item);
@@ -204,7 +209,8 @@ export async function sweep(deps: TranscriptsDeps) {
     const run = row.run_id ? await deps.store.run(row.run_id) : null;
     if (run && !run.processed_at) continue;
     await deps.store.updateTranscripts([row.video_id], {
-      status: 'failed', error: 'request expired', next_attempt_at: now.toISOString(), updated_at: now.toISOString(),
+      status: 'failed', error: 'request expired', updated_at: now.toISOString(),
+      next_attempt_at: Number(row.attempts ?? 1) < TRANSCRIPT_MAX_ATTEMPTS ? now.toISOString() : null,
     }, row.run_id);
   }
   const recent = await deps.store.recentVideoIds(new Date(now.getTime() - 30 * 24 * HOUR).toISOString(), 100);

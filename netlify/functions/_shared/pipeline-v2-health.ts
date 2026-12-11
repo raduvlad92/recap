@@ -1,7 +1,9 @@
 /** Pipeline v2 health for GET /api/health?pipeline=v2: one status, the names
- * of the checks that fail, and the owner review queue's counts. Public, so it
+ * of the checks that fail, the owner review queue's counts and the recent items
+ * skipped for having no transcript. Public, so it
  * carries no reader, video or spending detail. Reads are service-role and
  * cached per isolate for five minutes. */
+import { transcriptSkipped } from '../../../pipeline/shared/transcript-skip';
 import { database } from './admin-data';
 import { briefingCycle } from './daily-briefing';
 import { expiredCounts, expiryLimits, type ExpiredCounts } from './pipeline-review-expiry';
@@ -17,6 +19,9 @@ export interface PipelineV2Health {
   status: 'ok' | 'failing' | 'unavailable'; failing: PipelineV2Check[]; checkedAt: string;
   /** Present when the database was read. */
   review?: PipelineV2Review;
+  /** Videos and posts of the last 48 hours skipped with no transcript (pipeline/shared/transcript-skip.ts).
+   * Reported on their own: they are final, so they do not fail the transcripts check. */
+  skipped?: number;
 }
 
 export interface PipelineV2Facts {
@@ -26,7 +31,7 @@ export interface PipelineV2Facts {
   /** Videos discovered in the last 48 hours. */
   videos: Array<{ video_id: string; is_short: boolean | null; discovered_at: string }>;
   /** Transcripts of those videos. */
-  transcripts: Array<{ video_id: string; status: string; ready_at: string | null }>;
+  transcripts: Array<{ video_id: string; status: string; ready_at: string | null; attempts?: number; next_attempt_at?: string | null }>;
   /** Video IDs whose takeaways / keywords have a current check result (published or not), among the
    * recently ready ones. A post whose items all failed the check was still analysed; only items that
    * were never checked mean the stage is stuck. */
@@ -69,6 +74,12 @@ function analysedTranscripts(transcripts: PipelineV2Facts['transcripts'], now: n
   });
 }
 
+/** Recent non-Short videos and posts skipped with no transcript. */
+export function skippedCount(facts: Pick<PipelineV2Facts, 'videos' | 'transcripts'>): number {
+  const recent = new Set(facts.videos.filter(v => v.is_short !== true).map(v => v.video_id));
+  return facts.transcripts.filter(t => recent.has(t.video_id) && transcriptSkipped(t)).length;
+}
+
 /** The checks that fail, from facts read at `now`. Pure, so it is tested without a database. */
 export function failingChecks(facts: PipelineV2Facts, now: number): PipelineV2Check[] {
   const failing = new Set<PipelineV2Check>();
@@ -79,10 +90,11 @@ export function failingChecks(facts: PipelineV2Facts, now: number): PipelineV2Ch
   const lastChecked = Math.max(...facts.channels.map(c => at(c.last_checked_at)).filter(Number.isFinite), -Infinity);
   if (!service('discovery')?.enabled || !facts.channels.length || now - lastChecked > DISCOVERY_STALE) failing.add('discovery');
 
-  // Every new, non-Short video reaches a final transcript state within two hours.
+  // Every new, non-Short video reaches a final transcript state within two hours. Skipped is final.
   const transcripts = new Map(facts.transcripts.map(t => [t.video_id, t]));
   const settled = facts.videos.filter(v => v.is_short !== true && now - at(v.discovered_at) > TRANSCRIPT_GRACE);
-  if (!service('transcripts')?.enabled || settled.some(v => !FINAL_TRANSCRIPT.has(transcripts.get(v.video_id)?.status ?? ''))) failing.add('transcripts');
+  const final = (t: PipelineV2Facts['transcripts'][number] | undefined) => !!t && (FINAL_TRANSCRIPT.has(t.status) || transcriptSkipped(t));
+  if (!service('transcripts')?.enabled || settled.some(v => !final(transcripts.get(v.video_id)))) failing.add('transcripts');
 
   // Every video whose transcript became ready in the last day (and over an hour ago) has its takeaways and
   // keywords drafted and checked. A video is stuck when its drafts were never checked, or when its run never
@@ -148,7 +160,7 @@ export async function readPipelineV2Facts(db: DB, now: number): Promise<Pipeline
     expiredCounts(db, now),
   ]);
   const transcripts = videos.length ? await read<PipelineV2Facts['transcripts'][number]>(db.from('pipeline_transcripts')
-    .select('video_id,status,ready_at').in('video_id', videos.map(v => v.video_id))) : [];
+    .select('video_id,status,ready_at,attempts,next_attempt_at').in('video_id', videos.map(v => v.video_id))) : [];
   const analysed = analysedTranscripts(transcripts, now).map(t => t.video_id);
   const checked = (itemType: 'takeaway' | 'keyword') => read<{ video_id: string }>(db.from('pipeline_current_verdicts')
     .select('video_id').eq('item_type', itemType).in('video_id', analysed).limit(5000));
@@ -185,6 +197,7 @@ export async function pipelineV2Health(options: { now?: () => number; db?: () =>
     value = {
       status: failing.length ? 'failing' : 'ok', failing, checkedAt: new Date(now).toISOString(),
       review: { waiting: waiting.length, expired, expiredLast24h },
+      skipped: skippedCount(facts),
     };
   } catch {
     value = { status: 'unavailable', failing: [], checkedAt: new Date(now).toISOString() };

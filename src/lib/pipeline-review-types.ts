@@ -18,6 +18,18 @@ export interface PipelineReview extends PipelineReviewIdentity {
 
 export type PipelineReviewDecision = 'approve' | 'reject';
 
+/** A video or post skipped with no transcript (pipeline/shared/transcript-skip.ts). */
+export interface PipelineSkippedItem {
+  video_id: string;
+  title: string;
+  url: string;
+  reason: string;
+  attempts: number;
+  /** The one remaining automatic retry, if it has not run yet. */
+  retry_at: string | null;
+  updated_at: string;
+}
+
 /** How the queue drains itself: undecided items are rejected after maxAgeHours, and the oldest when more than cap wait. */
 export interface PipelineReviewExpiry {
   maxAgeHours: number;

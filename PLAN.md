@@ -31,6 +31,7 @@
 
 ## Done
 
+- **11 December, skipped: no transcript.** After 3 failed attempts an item leaves the recap's coverage (no more "partial"), shows as `skipped` in health and is listed with its reason in admin review; one retry a day later, then none. Instagram minutes.seconds timestamps no longer fail a post.
 - **10 December, the owner's queue drains itself (therecap post-MVP fix).** Items below 50% that nobody decides within 24 hours, or past 5 waiting, are rejected automatically and never published (migration 0008). Counts show in the admin review screen and in `/api/health?pipeline=v2`.
 - **9 December, Pipeline v2 at about $3.70 a month and the owner queue (therecap MVP lane).**
   - Checker `ck5` (#132): items at 50% or more publish, as the owner decided on 4 December. The owner queue went from 24 to 5, and keyword checks now see the passage that names the keyword.
@@ -38,7 +39,6 @@
   - Budgets moved to the checker before it stopped, with guides paused. The total went from $9.15 to $7.66.
   - Health flags takeaways or keywords only when items were never checked, not when every item failed the check.
 - **8 December, step-by-step guides (founder’s guide thread).** The guide check saves and displays the full sequence separately on the source card when the imported evidence supports it.
-
 - **8 December, Instagram media analysis (founder’s Instagram thread).** Verified reels, carousels and photos and replayed all 25 archive posts and one failed reel ([results](docs/evidence/2026-12-08-instagram-replay.md)). Oversized reels are processed in full (#128).
 - **8 December, public Instagram and LinkedIn posts.** Discovery checks followed profiles daily within its budget. Cards and recaps use checked findings with quotes and original post links (#122, #123).
 - **8 December, readers on Pipeline v2.**

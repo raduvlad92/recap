@@ -1,5 +1,5 @@
 import { useRef, useState } from 'react';
-import type { PipelineReview, PipelineReviewDecision, PipelineReviewExpiry } from '../lib/pipeline-review-types';
+import type { PipelineReview, PipelineReviewDecision, PipelineReviewExpiry, PipelineSkippedItem } from '../lib/pipeline-review-types';
 import { formatTimestamp, getVideoTimestampUrl } from '../lib/video';
 import './analysis-reviews.css';
 
@@ -23,6 +23,28 @@ export function PipelineReviewExpiryNote({ expiry }: { expiry: PipelineReviewExp
     Items nobody decides within {plural(expiry.maxAgeHours, 'hour', 'hours')} are rejected automatically and never published. {limit}{' '}
     <strong>Rejected automatically: {expiry.expired} so far, {expiry.expiredLast24h} in the last 24 hours.</strong>
   </p>;
+}
+
+const day = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short' });
+const safeUrl = (url: string) => /^https:\/\//.test(url) ? url : undefined;
+
+/** Videos and posts skipped with no transcript: left out of recap coverage, listed here with the reason. */
+export function PipelineSkippedList({ items }: { items: PipelineSkippedItem[] | null | undefined }) {
+  if (items === undefined) return null;
+  if (items === null) return <p className="ra-note">Items skipped with no transcript could not be read right now.</p>;
+  if (!items.length) return null;
+  return <section className="ra-pipeline-skipped" aria-label="Skipped: no transcript">
+    <h2>Skipped: no transcript ({items.length})</h2>
+    <p className="ra-note">These have no usable transcript after their attempts, so recaps leave them out instead of calling themselves partial.</p>
+    <ul className="ra-review-list">
+      {items.map(item => <li key={item.video_id} className="ra-pipeline-review">
+        {safeUrl(item.url) ? <a href={item.url} target="_blank" rel="noopener noreferrer">{item.title}</a> : <p>{item.title}</p>}
+        <p className="ra-pipeline-reason"><strong>Reason:</strong> {item.reason}{' '}
+          {plural(item.attempts, 'attempt', 'attempts')}.{' '}
+          {item.retry_at ? `One last automatic retry on ${day.format(new Date(item.retry_at))}.` : 'No further retries.'}</p>
+      </li>)}
+    </ul>
+  </section>;
 }
 
 export function PipelineReviews({ reviews, onDecision }: Props) {

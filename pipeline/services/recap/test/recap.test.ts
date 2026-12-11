@@ -182,6 +182,37 @@ it('uses the original social permalink and does not repeat a post in a late reca
 });
 
 
+it('leaves a post skipped with no transcript out of coverage, so the recap is ready, not partial', async () => {
+  const post: VideoRow = { video_id: 'instagram:Dgx1HFnBFfd', channel_id: 'instagram:creator', title: 'Creators Guess Tech Acronyms',
+    url: 'https://www.instagram.com/p/Dgx1HFnBFfd/', published_at: '2026-12-07T19:00:00Z', is_short: null, instagram_complete: true };
+  const ready = video('aaaaaaaaaaa', TL, 'The trainwreck', '2026-12-07T18:00:00Z');
+  const igReader = { ...reader, followed: [...reader.followed, 's-ig'],
+    sources: [...reader.sources, { id: 's-ig', platform: 'Instagram', name: 'Creator', url: 'https://www.instagram.com/creator/' }] };
+  const failed = (attempts: number, next: string | null) => store({
+    readers: async () => [igReader],
+    channels: async () => [TL, 'instagram:creator'].map(id => ({ channel_id: id, title: null, last_checked_at: '2026-12-08T06:45:00Z', last_check_status: 'ok' })),
+    transcripts: async ids => ids.map(id => id === post.video_id
+      ? { video_id: id, status: 'failed', text_sha256: null, attempts, next_attempt_at: next }
+      : { video_id: id, status: 'ready', text_sha256: 'a'.repeat(64) }),
+  }, { videos: [ready, post], takeaways: [takeaway(1, 'aaaaaaaaaaa', 1, 'One')] });
+
+  // Two failures with a retry due: still being worked on, so the recap says partial as before.
+  const early = failed(2, '2026-12-08T09:00:00Z');
+  await runRecap({ store: early.s, now: () => new Date('2026-12-08T07:03:00Z') });
+  expect(early.inserted[0]!.status).toBe('partial');
+
+  // Three failures (the one later retry pending) or no retry left: skipped, counted only in the notice.
+  for (const [attempts, next] of [[3, '2026-12-09T07:20:00Z'], [4, null]] as const) {
+    const { s, inserted } = failed(attempts, next);
+    await runRecap({ store: s, now: () => new Date('2026-12-08T07:03:00Z') });
+    const row = inserted[0]!;
+    expect(row.status).toBe('ready');
+    expect(row.snapshot.allUpdates.map(u => u.title)).toEqual(['The trainwreck']);
+    expect(row.snapshot.coverage).toMatchObject({ availableUpdates: 1, missingContentUpdates: 0 });
+    expect(row.snapshot.notice).toContain('1 update was skipped because no transcript could be made.');
+  }
+});
+
 it('lists a social post with no drafted takeaway without leaving the recap awaiting review', async () => {
   const id = 'instagram:caption';
   const readerWithPost = { ...reader, sources: [{ id: 'ig', platform: 'Instagram', name: 'Studio', url: 'https://instagram.com/studio/' }], followed: ['ig'] };

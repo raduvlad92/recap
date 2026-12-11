@@ -3,7 +3,7 @@ import type { ApifyRun } from '../../../shared/apify';
 import type { ServiceRow, SpendEntry } from '../../../shared/service';
 import type { PipelineMessage } from '../../../shared/types';
 import { itemOutcome, itemVideoId, parseDuration } from '../src/items';
-import { processRun, requestTranscripts, sweep, webhookRunId, type RunRow, type TranscriptsDeps, type TranscriptsStore } from '../src/transcripts';
+import { processRun, requestTranscripts, retryAt, sweep, webhookRunId, type RunRow, type TranscriptsDeps, type TranscriptsStore } from '../src/transcripts';
 
 const srt = (text: string) => `1\n00:00:01,000 --> 00:00:04,000\n${text}\n`;
 const NOW = new Date('2026-12-05T05:00:00Z');
@@ -213,6 +213,21 @@ describe('sweep', () => {
     expect(await sweep(h.deps)).toEqual({ skipped: 'disabled' });
     expect(h.runs.get('RUN00000001')?.processed_at).toBe(NOW.toISOString());
     expect(h.started).toHaveLength(1);
+  });
+});
+
+describe('retries', () => {
+  it('retries after an hour, six hours and a day, then stops', () => {
+    expect([1, 2, 3, 4, 5].map(attempts => retryAt(attempts, NOW))).toEqual([
+      '2026-12-05T06:00:00.000Z', '2026-12-05T11:00:00.000Z', '2026-12-06T05:00:00.000Z', null, null,
+    ]);
+  });
+
+  it('does not retry an expired request after its last attempt', async () => {
+    const h = harness();
+    h.transcripts.set('eeeeeeeeeee', { video_id: 'eeeeeeeeeee', status: 'requested', attempts: 4, run_id: null, stale: true });
+    await sweep(h.deps);
+    expect(h.transcripts.get('eeeeeeeeeee')).toMatchObject({ status: 'failed', error: 'request expired', next_attempt_at: null });
   });
 });
 

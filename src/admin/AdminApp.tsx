@@ -8,8 +8,8 @@ import type { AdminAudit, AdminOverview, AdminUser, CatalogueCreator, Collection
 import type { KeywordReviewRecord } from '../lib/keyword-review-types';
 import { KeywordReviews, type KeywordReviewRequest } from './KeywordReviews';
 import { AnalysisReviews, type ApplyVideoReviews, type DecideContentReview, type LoadContentReview } from './AnalysisReviews';
-import { PipelineReviewExpiryNote, PipelineReviews } from './PipelineReviews';
-import type { PipelineReview, PipelineReviewDecision, PipelineReviewExpiry, PipelineReviewIdentity } from '../lib/pipeline-review-types';
+import { PipelineReviewExpiryNote, PipelineReviews, PipelineSkippedList } from './PipelineReviews';
+import type { PipelineReview, PipelineReviewDecision, PipelineReviewExpiry, PipelineReviewIdentity, PipelineSkippedItem } from '../lib/pipeline-review-types';
 import type { ContentReviewDetail, ContentReviewSummary, VideoReviewResult } from '../lib/content-review-types';
 import { CollectionCosts, CostFilterForm } from './CollectionCosts';
 import { AnalysisSettings, type SaveAnalysisModelRequest, type CheckAnalysisConnectionRequest } from './AnalysisSettings';
@@ -29,6 +29,7 @@ interface Payload {
   pipelineReviews?: PipelineReview[];
   pipelineDecision?: PipelineReviewIdentity & { decision: PipelineReviewDecision };
   pipelineExpiry?: PipelineReviewExpiry | null;
+  pipelineSkipped?: PipelineSkippedItem[] | null;
   record?: CatalogueCreator | ProviderPlan | KeywordReviewRecord | ContentReviewSummary;
 }
 interface ApiProblem { status: number; message: string }
@@ -224,6 +225,7 @@ function PrivateAdmin({ userId }: { userId: string }) {
           <PipelineReviews reviews={resource.data.pipelineReviews || []} onDecision={decidePipelineReview} />}
         {(route.page > 0 || (resource.data.total ?? 0) > (resource.data.pageSize ?? 20)) &&
           <Paginator route={route} total={resource.data.total ?? 0} pageSize={resource.data.pageSize} go={go} />}
+        <PipelineSkippedList items={resource.data.pipelineSkipped} />
       </>}
       {route.section === 'jobs' && <Jobs jobs={resource.data.jobs || []} total={resource.data.total || 0} pageSize={resource.data.pageSize} route={route} go={go} />}
       {route.section === 'costs' && resource.data.costs && <CollectionCosts data={resource.data.costs} budget={resource.data.monthlyProviderBudget} filters={route} onChange={filters => go({ ...route, ...filters })} openReader={id => go({ ...emptyRoute, section: 'user', id })} />}

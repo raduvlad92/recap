@@ -61,6 +61,8 @@
 .ra-pipeline-review blockquote { max-width: 76ch; margin: 12px 0 0; padding: 3px 12px; border-left: 2px solid #8ba18a; }
 .ra-pipeline-review blockquote span { display: block; color: var(--ra-muted); font-size: 12px; }
 .ra-pipeline-review blockquote p { margin: 0; }
+.ra-pipeline-skipped { margin-top: 28px; }
+.ra-pipeline-skipped h2 { margin: 0 0 4px; font-size: 18px; }
 @media (max-width: 1000px) {
   .recap-admin .ra-review-summary { grid-template-columns: 18px 64px minmax(0,1fr) 62px; gap: 5px 9px; }
   .ra-review-label { grid-column: 3; grid-row: 1; }

@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import health from '../netlify/functions/health.mts';
-import { failingChecks, pipelineV2Health, resetPipelineV2HealthCache, type PipelineV2Facts } from '../netlify/functions/_shared/pipeline-v2-health';
+import { failingChecks, pipelineV2Health, resetPipelineV2HealthCache, skippedCount, type PipelineV2Facts } from '../netlify/functions/_shared/pipeline-v2-health';
 
 const NOW = Date.parse('2026-12-08T12:00:00Z');
 const ago = (minutes: number) => new Date(NOW - minutes * 60_000).toISOString();
@@ -103,6 +103,17 @@ describe('Pipeline v2 health checks', () => {
     expect(failingChecks(facts, NOW)).toEqual([]);
   });
 
+  it('counts a video skipped with no transcript separately instead of failing transcripts', () => {
+    const facts = healthy();
+    facts.videos.push({ video_id: 'instagram:Dgx1HFnBFfd', is_short: null, discovered_at: ago(300) });
+    facts.transcripts.push({ video_id: 'instagram:Dgx1HFnBFfd', status: 'failed', ready_at: null, attempts: 2, next_attempt_at: ago(-60) });
+    expect(failingChecks(facts, NOW)).toEqual(['transcripts']);
+    expect(skippedCount(facts)).toBe(0);
+    facts.transcripts.at(-1)!.attempts = 3;
+    expect(failingChecks(facts, NOW)).toEqual([]);
+    expect(skippedCount(facts)).toBe(1);
+  });
+
   it('fails a stage whose service is switched off', () => {
     const facts = healthy();
     facts.services.find(s => s.name === 'recap')!.enabled = false;
@@ -140,7 +151,7 @@ describe('pipelineV2Health', () => {
     const result = await pipelineV2Health({ now: () => NOW, db: db as never });
     expect(result).toEqual({
       status: 'failing', failing: ['recap'], checkedAt: new Date(NOW).toISOString(),
-      review: { waiting: 2, expired: 1, expiredLast24h: 1 },
+      review: { waiting: 2, expired: 1, expiredLast24h: 1 }, skipped: 0,
     });
   });
 });
