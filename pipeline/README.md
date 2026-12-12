@@ -4,7 +4,7 @@ Independent services that collect YouTube videos and turn them into checked take
 
 | Service | Worker | Runs | Does |
 |---|---|---|---|
-| Discovery | `recap-pipeline-discovery` | every 15 min | reads each channel's public feed, records new videos |
+| Discovery | `recap-pipeline-discovery` | every 15 min | reads each channel's public feed (or its public videos page when the feed fails), records new videos and the last day of checks per channel |
 | Transcripts | `recap-pipeline-transcripts` | queue, Apify webhook, every 5 min | one Apify run per batch, stores numbered transcript segments |
 | Takeaways | `recap-pipeline-takeaways` | queue, every 10 min | up to five cited takeaways per video |
 | Keywords | `recap-pipeline-keywords` | queue, every 10 min | up to 15 verbatim keywords per video |

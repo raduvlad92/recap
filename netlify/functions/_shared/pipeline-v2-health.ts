@@ -22,12 +22,21 @@ export interface PipelineV2Health {
   /** Videos and posts of the last 48 hours skipped with no transcript (pipeline/shared/transcript-skip.ts).
    * Reported on their own: they are final, so they do not fail the transcripts check. */
   skipped?: number;
+  /** YouTube channels by their latest check: read from the feed (`ok`), from the videos page because the
+   * feed failed (`fallback`), or not at all (`failing`). `outageSince`: when the oldest ongoing run of
+   * feed failures started, from each channel's check history; null when every feed works. */
+  discovery?: PipelineV2Discovery;
 }
+
+export interface PipelineV2Discovery { channels: number; ok: number; fallback: number; failing: number; outageSince: string | null }
+
+/** One discovery check (pipeline/services/discovery/src/discovery.ts, `check_history`, newest first). */
+interface CheckEntry { at?: unknown; status?: unknown }
 
 export interface PipelineV2Facts {
   services: Array<{ name: string; enabled: boolean; monthly_budget_usd: number | string; settings?: unknown }>;
   /** Enabled channels only. */
-  channels: Array<{ channel_id: string; last_checked_at: string | null }>;
+  channels: Array<{ channel_id: string; last_checked_at: string | null; platform?: string; check_history?: unknown }>;
   /** Videos discovered in the last 48 hours. */
   videos: Array<{ video_id: string; is_short: boolean | null; discovered_at: string }>;
   /** Transcripts of those videos. */
@@ -56,6 +65,8 @@ export interface PipelineV2Facts {
 const MINUTE = 60_000, HOUR = 60 * MINUTE;
 /** Discovery runs every 15 minutes. */
 const DISCOVERY_STALE = 30 * MINUTE;
+/** A channel whose feed and videos page have both failed for this long is not being read. */
+const DISCOVERY_FAILING = HOUR;
 /** A new video should have a final transcript state within two hours. */
 const TRANSCRIPT_GRACE = 2 * HOUR;
 /** Takeaways, keywords and their check take minutes; an hour is generous. */
@@ -80,6 +91,34 @@ export function skippedCount(facts: Pick<PipelineV2Facts, 'videos' | 'transcript
   return facts.transcripts.filter(t => recent.has(t.video_id) && transcriptSkipped(t)).length;
 }
 
+const history = (value: unknown): CheckEntry[] => Array.isArray(value) ? value.filter(e => e && typeof e === 'object') : [];
+
+/** When the channel's current run of `kinds` checks started (the oldest entry of the run), or null. */
+function runStart(entries: CheckEntry[], kinds: string[]): string | null {
+  let start: string | null = null;
+  for (const entry of entries) {
+    if (typeof entry.status !== 'string' || !kinds.includes(entry.status) || typeof entry.at !== 'string') break;
+    start = entry.at;
+  }
+  return start;
+}
+
+/** YouTube channels by their latest discovery check, and when the ongoing feed outage started. */
+export function discoverySummary(channels: PipelineV2Facts['channels']): PipelineV2Discovery {
+  const youtube = channels.filter(c => (c.platform ?? 'youtube') === 'youtube');
+  const summary: PipelineV2Discovery = { channels: youtube.length, ok: 0, fallback: 0, failing: 0, outageSince: null };
+  for (const channel of youtube) {
+    const entries = history(channel.check_history);
+    const latest = entries[0]?.status;
+    if (latest === 'fallback') summary.fallback++;
+    else if (latest === 'error') summary.failing++;
+    else summary.ok++;
+    const since = runStart(entries, ['fallback', 'error']);
+    if (since && (!summary.outageSince || since < summary.outageSince)) summary.outageSince = since;
+  }
+  return summary;
+}
+
 /** The checks that fail, from facts read at `now`. Pure, so it is tested without a database. */
 export function failingChecks(facts: PipelineV2Facts, now: number): PipelineV2Check[] {
   const failing = new Set<PipelineV2Check>();
@@ -89,6 +128,11 @@ export function failingChecks(facts: PipelineV2Facts, now: number): PipelineV2Ch
   // Discovery ran in the last 30 minutes.
   const lastChecked = Math.max(...facts.channels.map(c => at(c.last_checked_at)).filter(Number.isFinite), -Infinity);
   if (!service('discovery')?.enabled || !facts.channels.length || now - lastChecked > DISCOVERY_STALE) failing.add('discovery');
+  // No YouTube channel goes unread (feed and videos page both failing) for over an hour.
+  if (facts.channels.some(c => {
+    const since = runStart(history(c.check_history), ['error']);
+    return since !== null && now - at(since) > DISCOVERY_FAILING;
+  })) failing.add('discovery');
 
   // Every new, non-Short video reaches a final transcript state within two hours. Skipped is final.
   const transcripts = new Map(facts.transcripts.map(t => [t.video_id, t]));
@@ -147,7 +191,7 @@ export async function readPipelineV2Facts(db: DB, now: number): Promise<Pipeline
   const monthStart = new Date(Date.UTC(new Date(now).getUTCFullYear(), new Date(now).getUTCMonth(), 1)).toISOString();
   const [services, channels, videos, spend, readers, recaps] = await Promise.all([
     read<PipelineV2Facts['services'][number]>(db.from('pipeline_services').select('name,enabled,monthly_budget_usd,settings')),
-    read<PipelineV2Facts['channels'][number]>(db.from('pipeline_channels').select('channel_id,last_checked_at').eq('enabled', true)),
+    read<PipelineV2Facts['channels'][number]>(db.from('pipeline_channels').select('channel_id,platform,last_checked_at,check_history').eq('enabled', true)),
     read<PipelineV2Facts['videos'][number]>(db.from('pipeline_videos').select('video_id,is_short,discovered_at').gte('discovered_at', since(48 * HOUR)).limit(1000)),
     read<PipelineV2Facts['spend'][number]>(db.from('pipeline_spend').select('service,usd').gte('created_at', monthStart).limit(10000)),
     read<{ user_id: string; settings: unknown; sources: unknown; followed: unknown }>(db.from('reader_workspaces')
@@ -198,6 +242,7 @@ export async function pipelineV2Health(options: { now?: () => number; db?: () =>
       status: failing.length ? 'failing' : 'ok', failing, checkedAt: new Date(now).toISOString(),
       review: { waiting: waiting.length, expired, expiredLast24h },
       skipped: skippedCount(facts),
+      discovery: discoverySummary(facts.channels),
     };
   } catch {
     value = { status: 'unavailable', failing: [], checkedAt: new Date(now).toISOString() };
