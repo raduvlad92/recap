@@ -13,7 +13,7 @@ export interface Env extends BaseEnv {
 export function postgresStore(db: Db): DiscoveryStore {
   return {
     service: () => loadService(db, 'discovery'),
-    channels: () => db.select<Channel>('pipeline_channels', 'select=channel_id,title,added_at&platform=eq.youtube&enabled=eq.true&order=channel_id'),
+    channels: () => db.select<Channel>('pipeline_channels', 'select=channel_id,title,added_at,check_history&platform=eq.youtube&enabled=eq.true&order=channel_id'),
     insertVideos: async (rows: VideoRow[]) =>
       (await db.insert<{ video_id: string }>('pipeline_videos', rows, { onConflict: 'video_id', ignoreDuplicates: true })).map(r => r.video_id),
     recordCheck: async (channelId, check) => { await db.update('pipeline_channels', eq('channel_id', channelId), { ...check }); },

@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import health from '../netlify/functions/health.mts';
-import { failingChecks, pipelineV2Health, resetPipelineV2HealthCache, skippedCount, type PipelineV2Facts } from '../netlify/functions/_shared/pipeline-v2-health';
+import { discoverySummary, failingChecks, pipelineV2Health, resetPipelineV2HealthCache, skippedCount, type PipelineV2Facts } from '../netlify/functions/_shared/pipeline-v2-health';
 
 const NOW = Date.parse('2026-12-08T12:00:00Z');
 const ago = (minutes: number) => new Date(NOW - minutes * 60_000).toISOString();
@@ -114,6 +114,24 @@ describe('Pipeline v2 health checks', () => {
     expect(skippedCount(facts)).toBe(1);
   });
 
+  it('reports feed fallbacks and when the outage started, and fails discovery when a channel is unread for an hour', () => {
+    const facts = healthy();
+    const check = (minutes: number, status: string) => ({ at: ago(minutes), status });
+    facts.channels = [
+      { channel_id: CHANNEL, platform: 'youtube', last_checked_at: ago(10), check_history: [check(10, 'fallback'), check(25, 'fallback'), check(40, 'ok')] },
+      { channel_id: 'UC' + 'b'.repeat(22), platform: 'youtube', last_checked_at: ago(10), check_history: [check(10, 'ok'), check(25, 'error')] },
+      { channel_id: 'UC' + 'c'.repeat(22), platform: 'youtube', last_checked_at: ago(10), check_history: [check(10, 'error'), check(25, 'fallback'), check(40, 'fallback')] },
+      { channel_id: 'instagram:someone', platform: 'instagram', last_checked_at: ago(600) },
+    ];
+    expect(discoverySummary(facts.channels)).toEqual({ channels: 3, ok: 1, fallback: 1, failing: 1, outageSince: ago(40) });
+    // Reading channels from the videos page while feeds fail is not a failure; neither is a short error run.
+    expect(failingChecks(facts, NOW)).toEqual([]);
+    facts.channels[2]!.check_history = [check(10, 'error'), check(25, 'error'), check(40, 'error'), check(70, 'error')];
+    expect(failingChecks(facts, NOW)).toEqual(['discovery']);
+    expect(discoverySummary([{ channel_id: CHANNEL, last_checked_at: ago(10), check_history: [check(10, 'ok')] }]))
+      .toEqual({ channels: 1, ok: 1, fallback: 0, failing: 0, outageSince: null });
+  });
+
   it('fails a stage whose service is switched off', () => {
     const facts = healthy();
     facts.services.find(s => s.name === 'recap')!.enabled = false;
@@ -152,6 +170,7 @@ describe('pipelineV2Health', () => {
     expect(result).toEqual({
       status: 'failing', failing: ['recap'], checkedAt: new Date(NOW).toISOString(),
       review: { waiting: 2, expired: 1, expiredLast24h: 1 }, skipped: 0,
+      discovery: { channels: 1, ok: 1, fallback: 0, failing: 0, outageSince: null },
     });
   });
 });

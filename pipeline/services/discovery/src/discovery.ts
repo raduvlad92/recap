@@ -4,12 +4,20 @@ import { numberSetting, type ServiceRow } from '../../../shared/service';
 import { youtubeSourceChannel } from '../../../shared/source-ids';
 import type { PipelineMessage } from '../../../shared/types';
 import { parseYouTubeFeed, sameChannel, type FeedEntry } from './feed';
+import { PAGE_HEADERS, pageUrl, parseChannelPage } from './page';
 
-export interface Channel { channel_id: string; title: string | null; added_at: string }
+/** One discovery check, newest first in `check_history`. `fallback`: the feed failed and the videos page was read. */
+export interface CheckEntry { at: string; status: 'ok' | 'fallback' | 'error'; error?: string }
+/** One day of checks at the 15-minute schedule. */
+export const CHECK_HISTORY_MAX = 96;
+
+export interface Channel { channel_id: string; title: string | null; added_at: string; check_history?: CheckEntry[] | null }
 export interface VideoRow {
   video_id: string; channel_id: string; title: string; url: string; published_at: string; is_short: boolean | null;
 }
-export interface ChannelCheck { title?: string; last_checked_at: string; last_check_status: 'ok' | 'error'; last_check_error: string | null }
+export interface ChannelCheck {
+  title?: string; last_checked_at: string; last_check_status: 'ok' | 'error'; last_check_error: string | null; check_history: CheckEntry[];
+}
 
 /** Everything discovery needs from the database. */
 export interface DiscoveryStore {
@@ -69,7 +77,7 @@ export interface DiscoveryDeps {
   pause?: (ms: number) => Promise<void>;
 }
 
-export interface ChannelResult { channelId: string; status: 'ok' | 'error'; entries: number; newVideos: number; error?: string }
+export interface ChannelResult { channelId: string; status: 'ok' | 'fallback' | 'error'; entries: number; newVideos: number; error?: string }
 export interface DiscoveryResult { skipped?: 'disabled'; channels: ChannelResult[] }
 
 export const feedUrl = (channelId: string) => 'https://www.youtube.com/feeds/videos.xml?channel_id=' + channelId;
@@ -95,6 +103,40 @@ async function downloadFeed(channelId: string, deps: DiscoveryDeps): Promise<str
   throw new Error(`Feed unavailable: ${last}`);
 }
 
+/** The channel's public videos page. A redirect means a consent or sign-in page, so it counts as a failure. */
+async function downloadPage(channelId: string, deps: DiscoveryDeps): Promise<string> {
+  const fetcher = deps.fetcher;
+  const response = await fetcher(pageUrl(channelId), { headers: PAGE_HEADERS, redirect: 'manual', signal: AbortSignal.timeout(20_000) });
+  if (response.ok) return await response.text();
+  await response.body?.cancel();
+  throw new Error(`Channel page unavailable: HTTP ${response.status}`);
+}
+
+/** The feed's entries, or the videos page's when the feed fails. Both must belong to this channel. */
+async function channelEntries(channel: Channel, deps: DiscoveryDeps): Promise<{ entries: FeedEntry[]; title: string | null; feedError?: string }> {
+  try {
+    const feed = parseYouTubeFeed(await downloadFeed(channel.channel_id, deps));
+    if (!sameChannel(feed.channelId, channel.channel_id)) throw new Error('Feed belongs to a different channel');
+    // Keep only entries that belong to this channel.
+    return { entries: feed.entries.filter(entry => sameChannel(entry.channelId, channel.channel_id)), title: feed.channelTitle };
+  } catch (feedProblem) {
+    const feedError = errorMessage(feedProblem);
+    try {
+      const page = parseChannelPage(await downloadPage(channel.channel_id, deps), deps.now());
+      if (!sameChannel(page.channelId, channel.channel_id)) throw new Error('Channel page belongs to a different channel');
+      if (!page.entries.length) throw new Error('Channel page listed no videos');
+      return { entries: page.entries, title: page.channelTitle, feedError };
+    } catch (pageProblem) {
+      throw new Error(`${feedError}; ${errorMessage(pageProblem)}`);
+    }
+  }
+}
+
+/** The channel's history with this check added first, capped at one day. */
+export function withCheck(history: CheckEntry[] | null | undefined, entry: CheckEntry): CheckEntry[] {
+  return [entry, ...(Array.isArray(history) ? history : [])].slice(0, CHECK_HISTORY_MAX);
+}
+
 /** Videos published within `backfillDays` before the channel was added, or later. */
 export function newVideoRows(channel: Channel, entries: FeedEntry[], backfillDays: number): VideoRow[] {
   const cutoff = Date.parse(channel.added_at) - backfillDays * 86_400_000;
@@ -109,10 +151,7 @@ export function newVideoRows(channel: Channel, entries: FeedEntry[], backfillDay
 async function checkChannel(channel: Channel, backfillDays: number, deps: DiscoveryDeps): Promise<ChannelResult> {
   const checkedAt = deps.now().toISOString();
   try {
-    const feed = parseYouTubeFeed(await downloadFeed(channel.channel_id, deps));
-    if (!sameChannel(feed.channelId, channel.channel_id)) throw new Error('Feed belongs to a different channel');
-    // Keep only entries that belong to this channel.
-    const entries = feed.entries.filter(entry => sameChannel(entry.channelId, channel.channel_id));
+    const { entries, title, feedError } = await channelEntries(channel, deps);
     const rows = newVideoRows(channel, entries, backfillDays);
     const inserted = await deps.store.insertVideos(rows);
     const fresh = new Set(inserted);
@@ -121,15 +160,19 @@ async function checkChannel(channel: Channel, backfillDays: number, deps: Discov
       .filter(row => fresh.has(row.video_id) && row.is_short !== true)
       .map(row => ({ v: 1, type: 'video.found', videoId: row.video_id }));
     if (messages.length) await deps.send(messages);
+    const status = feedError ? 'fallback' : 'ok';
     await deps.store.recordCheck(channel.channel_id, {
-      ...(feed.channelTitle && feed.channelTitle !== channel.title ? { title: feed.channelTitle.slice(0, 300) } : {}),
+      ...(title && title !== channel.title ? { title: title.slice(0, 300) } : {}),
       last_checked_at: checkedAt, last_check_status: 'ok', last_check_error: null,
+      check_history: withCheck(channel.check_history, { at: checkedAt, status, ...(feedError ? { error: feedError.slice(0, 160) } : {}) }),
     });
-    return { channelId: channel.channel_id, status: 'ok', entries: feed.entries.length, newVideos: inserted.length };
+    return { channelId: channel.channel_id, status, entries: entries.length, newVideos: inserted.length, ...(feedError ? { error: feedError } : {}) };
   } catch (error) {
     const message = errorMessage(error);
-    await deps.store.recordCheck(channel.channel_id, { last_checked_at: checkedAt, last_check_status: 'error', last_check_error: message.slice(0, 500) })
-      .catch(() => undefined);
+    await deps.store.recordCheck(channel.channel_id, {
+      last_checked_at: checkedAt, last_check_status: 'error', last_check_error: message.slice(0, 500),
+      check_history: withCheck(channel.check_history, { at: checkedAt, status: 'error', error: message.slice(0, 160) }),
+    }).catch(() => undefined);
     return { channelId: channel.channel_id, status: 'error', entries: 0, newVideos: 0, error: message };
   }
 }
@@ -151,6 +194,7 @@ export async function runDiscovery(deps: DiscoveryDeps): Promise<DiscoveryResult
   log('discovery', 'pass', {
     channels: results.length,
     errors: results.filter(r => r.status === 'error').length,
+    fallbacks: results.filter(r => r.status === 'fallback').length,
     newVideos: results.reduce((sum, r) => sum + r.newVideos, 0),
   });
   return { channels: results };

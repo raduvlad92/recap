@@ -31,6 +31,7 @@
 
 ## Done
 
+- **12 December, discovery survives feed outages.** Videos-page fallback when a feed fails, a day of checks per channel, and discovery in health.
 - **11 December, skipped: no transcript.** After 3 failed attempts an item leaves the recap's coverage (no more "partial"), shows as `skipped` in health and is listed with its reason in admin review; one retry a day later, then none. Instagram minutes.seconds timestamps no longer fail a post.
 - **10 December, the owner's queue drains itself (therecap post-MVP fix).** Items below 50% that nobody decides within 24 hours, or past 5 waiting, are rejected automatically and never published (migration 0008). Counts show in the admin review screen and in `/api/health?pipeline=v2`.
 - **9 December, Pipeline v2 at about $3.70 a month and the owner queue (therecap MVP lane).**
@@ -45,11 +46,7 @@
   - Cards and the Daily recap service read the new published items, and the switch is on (#110).
   - Discovery follows readers' YouTube channels (#111), including pasted @handle links (#114).
   - Empty cards say why (#112).
-- **8 December, old pipeline retired.**
-  - Its switches are off.
-  - The jobs worker and its queues are deleted, and the website is one plain worker (#113).
-  - Refresh buttons and `/api/collect` are gone, and all AI goes through OpenRouter (#115).
-  - Database compacted from 376 MB to 323 MB.
+- **8 December, old pipeline retired.** Switches off; jobs worker and queues deleted, the website is one plain worker (#113); refresh buttons and `/api/collect` gone, all AI through OpenRouter (#115); database compacted from 376 to 323 MB.
 - **8 December, checker `ck4` and health.** On the 23 newest videos, takeaways passing rose from 43% to 67% and no video is left without takeaways; `ck4` also catches beliefs stated as facts (#119). `/api/health?pipeline=v2` reports Pipeline v2 health (#120).
 - **8 December, MVP done.** Signed-in review at 1440 and 390: 37 cards, recap with timestamped quotes, no sideways scrolling. Settings copy fixed (#117).
 - **5 December, phases 0 to 2.**
