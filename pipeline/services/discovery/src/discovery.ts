@@ -112,8 +112,10 @@ async function downloadPage(channelId: string, deps: DiscoveryDeps): Promise<str
   throw new Error(`Channel page unavailable: HTTP ${response.status}`);
 }
 
-/** The feed's entries, or the videos page's when the feed fails. Both must belong to this channel. */
-async function channelEntries(channel: Channel, deps: DiscoveryDeps): Promise<{ entries: FeedEntry[]; title: string | null; feedError?: string }> {
+/** The feed's entries, or the videos page's when the feed fails. Both must belong to this channel.
+ * The page lists 30 regular videos, more than the feed's 15 uploads, and gives only coarse ages for older
+ * ones, so it adds only videos from the last `pageMaxAgeHours`: the uploads a feed outage would miss. */
+async function channelEntries(channel: Channel, deps: DiscoveryDeps, pageMaxAgeHours: number): Promise<{ entries: FeedEntry[]; title: string | null; feedError?: string }> {
   try {
     const feed = parseYouTubeFeed(await downloadFeed(channel.channel_id, deps));
     if (!sameChannel(feed.channelId, channel.channel_id)) throw new Error('Feed belongs to a different channel');
@@ -122,10 +124,12 @@ async function channelEntries(channel: Channel, deps: DiscoveryDeps): Promise<{ 
   } catch (feedProblem) {
     const feedError = errorMessage(feedProblem);
     try {
-      const page = parseChannelPage(await downloadPage(channel.channel_id, deps), deps.now());
+      const now = deps.now();
+      const page = parseChannelPage(await downloadPage(channel.channel_id, deps), now);
       if (!sameChannel(page.channelId, channel.channel_id)) throw new Error('Channel page belongs to a different channel');
-      if (!page.entries.length) throw new Error('Channel page listed no videos');
-      return { entries: page.entries, title: page.channelTitle, feedError };
+      if (page.items && !page.entries.length) throw new Error('Channel page format not recognized');
+      const since = now.getTime() - pageMaxAgeHours * 3_600_000;
+      return { entries: page.entries.filter(entry => Date.parse(entry.publishedAt) > since), title: page.channelTitle, feedError };
     } catch (pageProblem) {
       throw new Error(`${feedError}; ${errorMessage(pageProblem)}`);
     }
@@ -148,10 +152,10 @@ export function newVideoRows(channel: Channel, entries: FeedEntry[], backfillDay
     }));
 }
 
-async function checkChannel(channel: Channel, backfillDays: number, deps: DiscoveryDeps): Promise<ChannelResult> {
+async function checkChannel(channel: Channel, backfillDays: number, pageMaxAgeHours: number, deps: DiscoveryDeps): Promise<ChannelResult> {
   const checkedAt = deps.now().toISOString();
   try {
-    const { entries, title, feedError } = await channelEntries(channel, deps);
+    const { entries, title, feedError } = await channelEntries(channel, deps, pageMaxAgeHours);
     const rows = newVideoRows(channel, entries, backfillDays);
     const inserted = await deps.store.insertVideos(rows);
     const fresh = new Set(inserted);
@@ -182,6 +186,7 @@ export async function runDiscovery(deps: DiscoveryDeps): Promise<DiscoveryResult
   const service = await deps.store.service();
   if (!service.enabled) { log('discovery', 'skipped', { reason: 'disabled' }); return { skipped: 'disabled', channels: [] }; }
   const backfillDays = numberSetting(service, 'backfillDays', 7, 0, 60);
+  const pageMaxAgeHours = numberSetting(service, 'pageMaxAgeHours', 48, 1, 168);
   try {
     const sync = await syncFollowedChannels(deps.store, service);
     if (sync && (sync.added || sync.enabled || sync.paused)) log('discovery', 'channels_synced', sync);
@@ -190,7 +195,7 @@ export async function runDiscovery(deps: DiscoveryDeps): Promise<DiscoveryResult
     log('discovery', 'channel_sync_failed', { error: errorMessage(error) });
   }
   const channels = await deps.store.channels();
-  const results = await mapLimit(channels, 6, channel => checkChannel(channel, backfillDays, deps));
+  const results = await mapLimit(channels, 6, channel => checkChannel(channel, backfillDays, pageMaxAgeHours, deps));
   log('discovery', 'pass', {
     channels: results.length,
     errors: results.filter(r => r.status === 'error').length,

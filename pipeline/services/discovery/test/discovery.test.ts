@@ -150,7 +150,7 @@ describe('channel videos page fallback', () => {
       { richItemRenderer: { content: { videoRenderer: { videoId: 'oldRenderer', title: { runs: [{ text: 'Older format' }] }, publishedTimeText: { simpleText: 'Streamed 3 weeks ago' } } } } },
       lockup('uuXSg6BG2ZI', 'Duplicate', '14 hours ago'),
     ]), now);
-    expect(parsed).toMatchObject({ channelId: CHANNEL, channelTitle: 'TechLinked' });
+    expect(parsed).toMatchObject({ channelId: CHANNEL, channelTitle: 'TechLinked', items: 6 });
     expect(parsed.entries.map(e => [e.videoId, e.publishedAt, e.title, e.url, e.isShort])).toEqual([
       ['uuXSg6BG2ZI', '2026-12-11T17:24:00.000Z', 'These Tablets are Lying to You', 'https://www.youtube.com/watch?v=uuXSg6BG2ZI', null],
       ['dDTqIbV0tX0', '2026-12-11T07:24:00.000Z', 'My New TV is a SCAM', 'https://www.youtube.com/watch?v=dDTqIbV0tX0', null],
@@ -171,7 +171,9 @@ describe('channel videos page fallback', () => {
         urls.push(url);
         if (url === feedUrl(CHANNEL)) return new Response('Service Unavailable', { status: 503 });
         expect(init?.redirect).toBe('manual');
-        return new Response(page([lockup('uuXSg6BG2ZI', 'New upload', '14 hours ago'), lockup('aaaaaaaaaaa', 'Too old', '3 weeks ago')]));
+        // Older videos the feed never listed stay out, even inside the backfill window (seen live on 12 December).
+        return new Response(page([lockup('uuXSg6BG2ZI', 'New upload', '14 hours ago'), lockup('aaaaaaaaaaa', 'Older', '3 days ago'),
+          lockup('ccccccccccc', 'Too old', '3 weeks ago')]));
       }) as unknown as typeof fetch,
     });
     expect(urls).toEqual([feedUrl(CHANNEL), feedUrl(CHANNEL), pageUrl(CHANNEL)]);
@@ -180,6 +182,19 @@ describe('channel videos page fallback', () => {
     expect(sent).toEqual([{ v: 1, type: 'video.found', videoId: 'uuXSg6BG2ZI' }]);
     expect(checks.at(-1)?.[1]).toMatchObject({ last_check_status: 'ok', last_check_error: null,
       check_history: [{ at: now.toISOString(), status: 'fallback', error: 'Feed unavailable: HTTP 503' }] });
+  });
+
+  it('reads an empty videos tab (a Shorts-only channel), but not a page whose items it cannot read', async () => {
+    const run = async (items: unknown[]) => {
+      const { store } = memoryStore();
+      return (await runDiscovery({
+        store, now: () => now, pause: async () => {}, send: async () => {},
+        fetcher: (async (url: string) => url === feedUrl(CHANNEL) ? new Response('', { status: 503 }) : new Response(page(items))) as unknown as typeof fetch,
+      })).channels[0];
+    };
+    expect(await run([])).toMatchObject({ status: 'fallback', entries: 0, newVideos: 0 });
+    expect(await run([{ richItemRenderer: { content: { somethingNew: {} } } }]))
+      .toMatchObject({ status: 'error', error: 'Feed unavailable: HTTP 503; Channel page format not recognized' });
   });
 
   it('refuses a videos page for another channel', async () => {
