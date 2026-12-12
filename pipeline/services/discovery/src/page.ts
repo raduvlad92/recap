@@ -5,7 +5,8 @@
 import { VIDEO_ID } from '../../../shared/types';
 import type { FeedEntry } from './feed';
 
-export interface ParsedPage { channelId: string | null; channelTitle: string | null; entries: FeedEntry[] }
+/** `items`: list items found on the page, recognised or not. None means the tab is empty (a Shorts-only channel). */
+export interface ParsedPage { channelId: string | null; channelTitle: string | null; entries: FeedEntry[]; items: number }
 
 export const pageUrl = (channelId: string) => `https://www.youtube.com/channel/${channelId}/videos?hl=en&gl=US`;
 
@@ -106,5 +107,6 @@ export function parseChannelPage(html: string, now: Date): ParsedPage {
     channelId: typeof channel?.externalId === 'string' ? channel.externalId : null,
     channelTitle: typeof channel?.title === 'string' ? channel.title : null,
     entries: entries.slice(0, 30),
+    items: list.length,
   };
 }
