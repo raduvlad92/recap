@@ -176,6 +176,34 @@ describe('keywords', () => {
     expect(saved).toEqual([{ video_id: 'aaaaaaaaaaa', version: 'kw1', name: 'Valve', kind: 'organization', relevance: 0.9, segments: [2] }]);
     expect(sent).toEqual([{ v: 1, type: 'drafts.ready', videoId: 'aaaaaaaaaaa', kind: 'keywords', version: 'kw1' }]);
   });
+
+  it('asks the two halves separately when one answer hits the output limit, and merges them', async () => {
+    const base = baseStore('keywords', { settings: { version: 'kw1' } });
+    const saved: KeywordRow[] = [];
+    const store: KeywordsStore = {
+      ...base.store,
+      source: async () => ({ title: 't', segments: SEGMENTS }),
+      replaceKeywords: async (_v, _ver, rows) => { saved.push(...rows); },
+      pending: async () => [],
+    };
+    const tooLong = () => new OpenRouterError('length', 'The answer hit the output limit', 0.0025, 'gen-long');
+    const model = fakeModel([
+      tooLong(),
+      { keywords: [{ name: 'Valve', kind: 'organization', relevance: 0.9, segments: [2] }] },
+      { keywords: [{ name: 'Canada', kind: 'place', relevance: 0.4, segments: [3] }] },
+    ]);
+    await runKeywords({ store, apiKey: 'k', now: () => NOW, callJson: model.fn, send: async () => {} }, ['aaaaaaaaaaa']);
+    expect(model.calls.map(c => String(c.user).match(/\[\d+\]/g))).toEqual([['[1]', '[2]', '[3]', '[4]'], ['[1]', '[2]'], ['[3]', '[4]']]);
+    expect(saved.map(k => k.name)).toEqual(['Valve', 'Canada']);
+    expect(base.spend.map(e => e.usd)).toEqual([0.0025, 0.01, 0.01]);
+
+    // A half that overflows too is not split again: the job fails as before.
+    const again = fakeModel([tooLong(), tooLong(), { keywords: [] }]);
+    const result = await runKeywords({ store, apiKey: 'k', now: () => NOW, callJson: again.fn, send: async () => {} }, ['bbbbbbbbbbb']);
+    expect(again.calls).toHaveLength(3);
+    expect(result).toMatchObject({ done: 0, failed: 1 });
+    expect(base.runs.get('bbbbbbbbbbb|kw1')).toMatchObject({ status: 'failed', error: 'The answer hit the output limit' });
+  });
 });
 
 describe('checker', () => {
