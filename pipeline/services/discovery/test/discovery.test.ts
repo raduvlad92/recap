@@ -100,7 +100,7 @@ describe('runDiscovery', () => {
       store, now: () => new Date('2026-12-05T01:00:00Z'), pause: async () => {}, send: async () => {},
       fetcher: (async () => { calls++; return new Response('nope', { status: 404 }); }) as unknown as typeof fetch,
     });
-    expect(calls).toBe(3);
+    expect(calls).toBe(4);
     const error = 'Feed unavailable: HTTP 404; Channel page unavailable: HTTP 404';
     expect(result.channels[0]).toMatchObject({ status: 'error', error });
     expect(checks.at(-1)?.[1]).toMatchObject({ last_check_status: 'error', last_check_error: error,
@@ -195,6 +195,42 @@ describe('channel videos page fallback', () => {
     expect(await run([])).toMatchObject({ status: 'fallback', entries: 0, newVideos: 0 });
     expect(await run([{ richItemRenderer: { content: { somethingNew: {} } } }]))
       .toMatchObject({ status: 'error', error: 'Feed unavailable: HTTP 503; Channel page format not recognized' });
+  });
+
+  it('skips members-only videos, which the page lists but which have no public transcript', () => {
+    const members = lockup('S6gAI-pMdaY', 'Linus Sits Down With Luke', '14 hours ago') as { richItemRenderer: { content: { lockupViewModel: {
+      metadata: { lockupMetadataViewModel: { metadata: { contentMetadataViewModel: { metadataRows: unknown[] } } } } } } } };
+    members.richItemRenderer.content.lockupViewModel.metadata.lockupMetadataViewModel.metadata.contentMetadataViewModel.metadataRows
+      .push({ badges: [{ badgeViewModel: { badgeText: 'Members only', badgeStyle: 'BADGE_MEMBERS_ONLY' } }] });
+    const parsed = parseChannelPage(page([members, lockup('uuXSg6BG2ZI', 'Public', '2 hours ago')]), now);
+    expect(parsed.entries.map(e => e.videoId)).toEqual(['uuXSg6BG2ZI']);
+    expect(parsed).toMatchObject({ items: 2, known: 2 });
+    // A tab of only members-only videos is read, not mistaken for an unknown layout.
+    expect(parseChannelPage(page([members]), now)).toMatchObject({ entries: [], items: 1, known: 1 });
+  });
+
+  it('tries the page twice and records what came back, one channel at a time', async () => {
+    const OTHER = 'UCgeS8J9W62B-uLBgzp14BtQ';
+    const { store, checks } = memoryStore();
+    store.channels = async () => [CHANNEL, OTHER].map(channel_id => ({ channel_id, title: null, added_at: '2026-12-05T00:00:00Z' }));
+    const pages = new Map<string, number>();
+    const result = await runDiscovery({
+      store, now: () => now, pause: async () => {}, send: async () => {},
+      fetcher: (async (url: string) => {
+        if (url.includes('/feeds/')) return new Response('', { status: 503 });
+        const channel = url.includes(OTHER) ? OTHER : CHANNEL;
+        pages.set(channel, (pages.get(channel) ?? 0) + 1);
+        // CHANNEL: a page without video data, then a good one. OTHER: a bot check both times.
+        if (channel === OTHER) return new Response('<html>Sign in to confirm you’re not a bot</html>');
+        return pages.get(channel) === 1 ? new Response('<html>' + 'x'.repeat(2048) + '</html>') : new Response(page([lockup('uuXSg6BG2ZI', 'New', '1 hour ago')]));
+      }) as unknown as typeof fetch,
+    });
+    expect(result.channels.map(c => [c.channelId, c.status, c.newVideos])).toEqual([[CHANNEL, 'fallback', 1], [OTHER, 'error', 0]]);
+    expect(checks.find(([id]) => id === OTHER)?.[1].check_history[0]).toMatchObject({
+      status: 'error', error: 'Feed unavailable: HTTP 503; Channel page has no video data (bot check, 0 KB)' });
+    expect(() => parseChannelPage('<html>' + 'x'.repeat(4096) + '</html>', now)).toThrow('no video data (unknown layout, 4 KB)');
+    expect(parseChannelPage(page([lockup('uuXSg6BG2ZI', 'New', '1 hour ago')]).replace('var ytInitialData', 'window["ytInitialData"]'), now).entries)
+      .toHaveLength(1);
   });
 
   it('refuses a videos page for another channel', async () => {

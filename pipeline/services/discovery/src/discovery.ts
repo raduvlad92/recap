@@ -103,13 +103,25 @@ async function downloadFeed(channelId: string, deps: DiscoveryDeps): Promise<str
   throw new Error(`Feed unavailable: ${last}`);
 }
 
-/** The channel's public videos page. A redirect means a consent or sign-in page, so it counts as a failure. */
-async function downloadPage(channelId: string, deps: DiscoveryDeps): Promise<string> {
-  const fetcher = deps.fetcher;
-  const response = await fetcher(pageUrl(channelId), { headers: PAGE_HEADERS, redirect: 'manual', signal: AbortSignal.timeout(20_000) });
-  if (response.ok) return await response.text();
-  await response.body?.cancel();
-  throw new Error(`Channel page unavailable: HTTP ${response.status}`);
+/** The channel's public videos page, parsed. A redirect means a consent or sign-in page, so it counts as a
+ * failure. YouTube now and then serves a page without its video data, so a failed page is tried once more. */
+async function readPage(channelId: string, deps: DiscoveryDeps): Promise<ReturnType<typeof parseChannelPage>> {
+  let last: unknown;
+  for (let attempt = 1; attempt <= 2; attempt++) {
+    try {
+      const fetcher = deps.fetcher;
+      const response = await fetcher(pageUrl(channelId), { headers: PAGE_HEADERS, redirect: 'manual', signal: AbortSignal.timeout(20_000) });
+      if (!response.ok) {
+        await response.body?.cancel();
+        throw new Error(`Channel page unavailable: HTTP ${response.status}`);
+      }
+      return parseChannelPage(await response.text(), deps.now());
+    } catch (error) {
+      last = error;
+    }
+    if (attempt === 1) await (deps.pause ?? (ms => new Promise(r => setTimeout(r, ms))))(1_500);
+  }
+  throw last;
 }
 
 /** The feed's entries, or the videos page's when the feed fails. Both must belong to this channel.
@@ -125,9 +137,9 @@ async function channelEntries(channel: Channel, deps: DiscoveryDeps, pageMaxAgeH
     const feedError = errorMessage(feedProblem);
     try {
       const now = deps.now();
-      const page = parseChannelPage(await downloadPage(channel.channel_id, deps), now);
+      const page = await readPage(channel.channel_id, deps);
       if (!sameChannel(page.channelId, channel.channel_id)) throw new Error('Channel page belongs to a different channel');
-      if (page.items && !page.entries.length) throw new Error('Channel page format not recognized');
+      if (page.items && !page.known) throw new Error('Channel page format not recognized');
       const since = now.getTime() - pageMaxAgeHours * 3_600_000;
       return { entries: page.entries.filter(entry => Date.parse(entry.publishedAt) > since), title: page.channelTitle, feedError };
     } catch (pageProblem) {

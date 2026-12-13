@@ -5,8 +5,9 @@
 import { VIDEO_ID } from '../../../shared/types';
 import type { FeedEntry } from './feed';
 
-/** `items`: list items found on the page, recognised or not. None means the tab is empty (a Shorts-only channel). */
-export interface ParsedPage { channelId: string | null; channelTitle: string | null; entries: FeedEntry[]; items: number }
+/** `items`: list items found on the page; `known`: those in a format this parser reads (videos, whether kept or
+ * not). No items means the tab is empty (a Shorts-only channel); items but none known means the layout changed. */
+export interface ParsedPage { channelId: string | null; channelTitle: string | null; entries: FeedEntry[]; items: number; known: number }
 
 export const pageUrl = (channelId: string) => `https://www.youtube.com/channel/${channelId}/videos?hl=en&gl=US`;
 
@@ -27,15 +28,25 @@ export function ageToIso(text: string, now: Date): string | null {
   return m ? new Date(now.getTime() - Number(m[1]) * UNIT_MS[m[2]!.toLowerCase()]!).toISOString() : null;
 }
 
-/** The JSON the page embeds as `var ytInitialData = {...};`. */
+/** What a page without video data was, for the channel's check history. */
+export function pageProblem(html: string): string {
+  const kind = /not a bot|confirm you(?:'|’|&#39;)re not/i.test(html) ? 'bot check'
+    : /consent\.(?:youtube|google)\.com|Before you continue/i.test(html) ? 'consent page' : 'unknown layout';
+  return `${kind}, ${Math.round(html.length / 1024)} KB`;
+}
+
+/** The JSON the page embeds as `var ytInitialData = {...};` (or `window["ytInitialData"] = {...};`). */
 export function initialData(html: string): unknown {
-  const start = html.indexOf('var ytInitialData = ');
-  if (start < 0) throw new Error('Channel page has no video data');
-  const from = start + 'var ytInitialData = '.length;
+  const marker = /(?:var\s+ytInitialData|window\[["']ytInitialData["']\])\s*=\s*(?=\{)/.exec(html);
+  if (!marker) throw new Error(`Channel page has no video data (${pageProblem(html)})`);
+  const from = marker.index + marker[0].length;
   const end = html.indexOf(';</script>', from);
   if (end < 0) throw new Error('Channel page video data is incomplete');
   return JSON.parse(html.slice(from, end));
 }
+
+/** Members-only videos are listed on the page but have no public transcript (seen on 12 December). */
+const membersOnly = (item: Obj): boolean => JSON.stringify(item).includes('MEMBERS_ONLY');
 
 type Obj = Record<string, unknown>;
 const obj = (value: unknown): Obj | undefined => value && typeof value === 'object' && !Array.isArray(value) ? value as Obj : undefined;
@@ -95,7 +106,10 @@ export function parseChannelPage(html: string, now: Date): ParsedPage {
   const items = findAll(data, 'richItemRenderer', 60);
   const list = items.length ? items : findAll(data, 'gridVideoRenderer', 60);
   const entries: FeedEntry[] = [];
+  let known = 0;
   for (const item of list) {
+    if (obj(at(item, 'content', 'lockupViewModel')) || obj(at(item, 'content', 'videoRenderer')) || typeof item.videoId === 'string') known++;
+    if (membersOnly(item)) continue;
     const video = pageVideo(item, now);
     if (!video || !VIDEO_ID.test(video.videoId) || entries.some(e => e.videoId === video.videoId)) continue;
     entries.push({
@@ -108,5 +122,6 @@ export function parseChannelPage(html: string, now: Date): ParsedPage {
     channelTitle: typeof channel?.title === 'string' ? channel.title : null,
     entries: entries.slice(0, 30),
     items: list.length,
+    known,
   };
 }
