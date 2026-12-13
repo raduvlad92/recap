@@ -81,7 +81,9 @@ export function cleanKeywords(values: unknown[], segments: readonly Segment[], m
 }
 
 export async function extractKeywords(source: Source, videoId: string, version: string, context: JobContext, deps: KeywordsDeps): Promise<JobOutcome> {
-  const settings = modelSettings(context.service, { model: 'anthropic/claude-haiku-5.5', input: 0.1, output: 0.5, maxTokens: 2500 });
+  // The model's hidden reasoning counts against the output limit (about 1,200 tokens on l8qxFcaLSM4, 13 December),
+  // so 2,500 left too little room for a dense video's keywords. Only the tokens actually produced are charged.
+  const settings = modelSettings(context.service, { model: 'anthropic/claude-haiku-5.5', input: 0.1, output: 0.5, maxTokens: 6000 });
   const max = numberSetting(context.service, 'maxKeywords', 15, 1, 30);
   const parts = splitParts(source.segments, settings.maxCharsPerCall);
   const system = sourcePrompt(keywordsSystem, videoId) + postEvidenceRule(videoId);
@@ -89,8 +91,7 @@ export async function extractKeywords(source: Source, videoId: string, version: 
   const cost = (part: readonly Segment[]) => estimateCallUsd(system.length + user(part).length, settings.maxTokens, settings.inputUsdPerMillion, settings.outputUsdPerMillion);
   await context.ensureBudget(parts.reduce((usd, part) => usd + cost(part), 0));
   let calls = 0;
-  /** A dense transcript can list more keywords and segments than one answer holds (l8qxFcaLSM4, 12 December):
-   * when a part hits the output limit, its two halves are asked separately, once, and the answers merged. */
+  /** If a part still hits the output limit, its two halves are asked separately, once, and the answers merged. */
   const ask = async (part: Segment[], split: boolean): Promise<Array<JsonResult<unknown>>> => {
     calls++;
     try {
