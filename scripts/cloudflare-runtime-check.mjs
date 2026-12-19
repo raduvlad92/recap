@@ -18,7 +18,9 @@ let checks = 0;
 try {
   const health = await mf.dispatchFetch(origin + '/api/health');
   assert.equal(health.status, 200); const body = await health.json();
-  assert.equal(body.hosting.release, release); assert.equal(body.hosting.provider, 'cloudflare'); assert.equal(body.pipeline, undefined); checks++;
+  assert.equal(body.hosting.release, release); assert.equal(body.hosting.provider, 'cloudflare');
+  // No database here, so the pipeline section reports it could not read one; the endpoint still answers.
+  assert.deepEqual(body.pipeline, { status: 'degraded', failing: ['unreadable'] }); checks++;
   for (const path of ['/api/admin', '/api/keyword-learning', '/api/daily-briefings', '/api/reader-videos']) {
     const response = await mf.dispatchFetch(origin + path);
     assert.equal(response.status, 401, path); assert.equal(response.headers.get('cache-control'), 'no-store'); checks++;

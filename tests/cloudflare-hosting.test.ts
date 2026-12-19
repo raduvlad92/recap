@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { resetPipelineSectionCache } from '../netlify/functions/_shared/health-pipeline';
 import { hostRuntime, withHostRuntime } from '../netlify/functions/_shared/host-runtime';
 import * as security from '../netlify/functions/_shared/security';
 import { runtimeEnv } from '../netlify/functions/_shared/security';
@@ -42,14 +43,36 @@ describe('Cloudflare web worker', () => {
     expect(await response.json()).toEqual({ fixture: true });
   });
 
-  it('reports the serving release on health without reading the database', async () => {
+  it('reports the serving release and a pipeline section from two read-only database requests', async () => {
+    resetPipelineSectionCache();
+    const requests: string[] = [];
+    vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = new URL(input instanceof Request ? input.url : input);
+      requests.push((init?.method ?? 'GET') + ' ' + url.pathname);
+      const tables: Record<string, unknown[]> = {
+        '/rest/v1/pipeline_service_spend': [{ name: 'checker', monthly_budget_usd: '3.0000', month_spend_usd: '1.5' }],
+        '/rest/v1/pipeline_channels': [{ last_checked_at: new Date().toISOString(), pipeline_videos: [] }],
+      };
+      return Response.json(tables[url.pathname] ?? []);
+    }));
     const response = await handleWeb(new Request(origin + '/api/health'), bindings());
     expect(response.status).toBe(200);
     const body = await response.json();
     expect(body.hosting).toEqual({ provider: 'cloudflare', mode: 'active', release });
-    expect(body).not.toHaveProperty('pipeline');
+    expect(body.pipeline).toEqual({ status: 'ok', failing: [] });
     expect(response.headers.get('cache-control')).toBe('no-store');
-    expect(fetch).not.toHaveBeenCalled();
+    expect(requests.sort()).toEqual(['GET /rest/v1/pipeline_channels', 'GET /rest/v1/pipeline_service_spend']);
+    resetPipelineSectionCache();
+  });
+
+  it('still reports the serving release when the database cannot be read', async () => {
+    resetPipelineSectionCache();
+    const response = await handleWeb(new Request(origin + '/api/health'), bindings());
+    expect(response.status).toBe(200);
+    const body = await response.json();
+    expect(body.hosting.release).toBe(release);
+    expect(body.pipeline).toEqual({ status: 'degraded', failing: ['unreadable'] });
+    resetPipelineSectionCache();
   });
 
   it('refuses every private route without a signed-in reader, even with the old worker secret', async () => {
