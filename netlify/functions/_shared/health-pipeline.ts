@@ -1,20 +1,20 @@
 /** The `pipeline` section of plain GET /api/health: is Pipeline v2 still moving? It uses the daily
- * check's four rules (PM, 19 December 2026) so a health poll sees when discovery, transcripts or
- * analysis stop. Public, so it carries only a status and short check names: no ids, titles, amounts,
- * keys or emails. Two small service-role reads with a three-second limit, cached per isolate for five
+ * check's rules (PM, 19 December 2026; instagram_stale 29 December) so a health poll sees when
+ * discovery, transcripts or analysis stop. Public, so it carries only a status and short check names:
+ * no ids, titles, amounts, keys or emails. Three small service-role reads with a three-second limit, cached per isolate for five
  * minutes, so deploy checks that poll this endpoint never wait on the database. The fuller checks
  * stay at /api/health?pipeline=v2 (pipeline-v2-health.ts). */
 import { transcriptSkipped, type TranscriptAttempts } from '../../../pipeline/shared/transcript-skip';
 import { database } from './admin-data';
 
-export type PipelineCheck = 'discovery_stale' | 'transcripts_late' | 'takeaways_late' | 'over_budget' | 'unreadable';
-export const PIPELINE_CHECKS: readonly PipelineCheck[] = ['discovery_stale', 'transcripts_late', 'takeaways_late', 'over_budget', 'unreadable'];
+export type PipelineCheck = 'discovery_stale' | 'instagram_stale' | 'transcripts_late' | 'takeaways_late' | 'over_budget' | 'unreadable';
+export const PIPELINE_CHECKS: readonly PipelineCheck[] = ['discovery_stale', 'instagram_stale', 'transcripts_late', 'takeaways_late', 'over_budget', 'unreadable'];
 
 export interface PipelineSection { status: 'ok' | 'degraded'; failing: PipelineCheck[] }
 
 interface Transcript extends TranscriptAttempts { ready_at: string | null }
 
-/** A video or post discovered in the last 48 hours, with what the stages made of it. */
+/** A video or post discovered in the last 72 hours, with what the stages made of it. */
 export interface PipelineItem {
   is_short: boolean | null;
   discovered_at: string;
@@ -30,8 +30,11 @@ export interface PipelineItem {
 export interface PipelineFacts {
   /** pipeline_service_spend: each service's budget and this UTC month's spend. */
   services: Array<{ name: string; monthly_budget_usd: number | string; month_spend_usd: number | string }>;
-  /** Enabled channels, each with its items of the last 48 hours. */
-  channels: Array<{ last_checked_at: string | null; pipeline_videos: PipelineItem[] | null }>;
+  /** Enabled channels, each with its items of the last 72 hours. */
+  channels: Array<{ platform?: string; added_at?: string | null; last_checked_at: string | null; pipeline_videos: PipelineItem[] | null }>;
+  /** The latest finished Instagram runs, newest first: how many attributable posts each returned
+   * (null for runs from before the count was recorded). */
+  instagramRuns: Array<{ posts: number | null }>;
 }
 
 const MINUTE = 60_000, HOUR = 60 * MINUTE;
@@ -40,6 +43,8 @@ const DISCOVERY_STALE = 2 * HOUR;
 /** Transcripts and takeaways each normally take minutes. */
 const LATE = 6 * HOUR;
 const LOOKBACK = 48 * HOUR;
+/** Instagram is checked once a day; three days without a new post is the alarm. */
+const INSTAGRAM_QUIET = 72 * HOUR;
 const READ_LIMIT_MS = 3_000;
 /** Final without a transcript by design: a Short, no captions, or members-only/private ('unavailable'). */
 const FINAL = new Set(['ready', 'short', 'no_captions', 'unavailable']);
@@ -55,6 +60,15 @@ export function pipelineChecks(facts: PipelineFacts, now: number): PipelineCheck
   // discovery_stale: no channel was checked in the last two hours.
   const newest = Math.min(...facts.channels.map(c => age(c.last_checked_at)).filter(Number.isFinite), Infinity);
   if (!(newest <= DISCOVERY_STALE)) failing.add('discovery_stale');
+
+  // instagram_stale: the last two Instagram runs both returned no post (every channel partial or failed),
+  // or no Instagram item arrived in 72 hours while Instagram channels are enabled. It cannot tell a broken
+  // scraper from creators who stopped posting; either way someone should look.
+  const instagram = facts.channels.filter(c => c.platform === 'instagram');
+  const emptyRuns = facts.instagramRuns.length >= 2 && facts.instagramRuns.slice(0, 2).every(run => run.posts === 0);
+  const established = instagram.some(c => age(c.added_at) > INSTAGRAM_QUIET);
+  const arrived = instagram.some(c => (c.pipeline_videos ?? []).some(item => age(item.discovered_at) <= INSTAGRAM_QUIET));
+  if (emptyRuns || (established && !arrived)) failing.add('instagram_stale');
 
   const items = facts.channels.flatMap(c => c.pipeline_videos ?? []).filter(item => age(item.discovered_at) <= LOOKBACK);
   for (const item of items) {
@@ -87,14 +101,15 @@ async function rows<T>(query: PromiseLike<{ data: unknown; error: unknown }>): P
   return data as T[];
 }
 
-/** Two reads: budgets with this month's spend, and enabled channels with their recent items embedded. */
+/** Three reads: budgets with this month's spend, enabled channels with their recent items embedded,
+ * and the post counts of the last two Instagram runs. */
 export async function readPipelineFacts(db: DB, now: number, signal: AbortSignal): Promise<PipelineFacts> {
-  const since = new Date(now - LOOKBACK).toISOString();
-  const [services, channels] = await Promise.all([
+  const since = new Date(now - INSTAGRAM_QUIET).toISOString();
+  const [services, channels, instagramRuns] = await Promise.all([
     rows<PipelineFacts['services'][number]>(db.from('pipeline_service_spend')
       .select('name,monthly_budget_usd,month_spend_usd').abortSignal(signal)),
     rows<PipelineFacts['channels'][number]>(db.from('pipeline_channels')
-      .select('last_checked_at,pipeline_videos(is_short,discovered_at,'
+      .select('platform,added_at,last_checked_at,pipeline_videos(is_short,discovered_at,'
         + 'pipeline_transcripts(status,ready_at,attempts,next_attempt_at),pipeline_takeaways(id),pipeline_analysis_runs(status))')
       .eq('enabled', true)
       .gte('pipeline_videos.discovered_at', since)
@@ -103,8 +118,11 @@ export async function readPipelineFacts(db: DB, now: number, signal: AbortSignal
       .limit(1, { referencedTable: 'pipeline_videos.pipeline_takeaways' })
       .limit(1, { referencedTable: 'pipeline_videos.pipeline_analysis_runs' })
       .abortSignal(signal)),
+    rows<PipelineFacts['instagramRuns'][number]>(db.from('pipeline_social_runs').select('posts')
+      .eq('platform', 'instagram').not('processed_at', 'is', null).order('check_date', { ascending: false }).limit(2)
+      .abortSignal(signal)),
   ]);
-  return { services, channels };
+  return { services, channels, instagramRuns };
 }
 
 let cached: { until: number; value: PipelineSection } | null = null;

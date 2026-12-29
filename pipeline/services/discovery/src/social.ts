@@ -196,7 +196,10 @@ async function finishRun(db: Db, run: SocialRun, apify: SocialApifyBinding, now:
       last_check_error: foundPost ? null : successful ? 'No attributable post returned in the bounded check' : `Apify status: ${provider?.status ?? 'unknown'}`,
     });
   }
-  await db.update('pipeline_social_runs', dayFilter(run), { processed_at: now.toISOString(), ...(run.platform === 'instagram' ? { media_replayed_at: now.toISOString() } : {}) });
+  // `posts` lets health see runs where every channel came back empty (instagram_stale).
+  await db.update('pipeline_social_runs', dayFilter(run), {
+    processed_at: now.toISOString(), posts: posts.length, ...(run.platform === 'instagram' ? { media_replayed_at: now.toISOString() } : {}),
+  });
   log('discovery', 'social_run_finished', { platform: run.platform, runId: run.run_id, posts: posts.length, inserted: fresh.length, chargeUsd: charge, estimated: settled === null });
 }
 
