@@ -15,7 +15,11 @@ const healthy = (): PipelineFacts => ({
     { name: 'checker', monthly_budget_usd: '3.0000', month_spend_usd: '2.104801' },
     { name: 'recap', monthly_budget_usd: '0.0000', month_spend_usd: 0 },
   ],
-  channels: [{ last_checked_at: ago(0.2), pipeline_videos: [item()] }, { last_checked_at: ago(20), pipeline_videos: null }],
+  channels: [
+    { platform: 'youtube', added_at: ago(500), last_checked_at: ago(0.2), pipeline_videos: [item()] },
+    { platform: 'instagram', added_at: ago(500), last_checked_at: ago(12), pipeline_videos: [item({ discovered_at: ago(60) })] },
+  ],
+  instagramRuns: [{ posts: 1 }, { posts: 0 }],
 });
 
 describe('pipeline health rules', () => {
@@ -30,6 +34,29 @@ describe('pipeline health rules', () => {
     facts.channels[0]!.last_checked_at = ago(1.9);
     expect(pipelineChecks(facts, NOW)).toEqual([]);
     expect(pipelineChecks({ ...facts, channels: [] }, NOW)).toEqual(['discovery_stale']);
+  });
+
+  it('fails instagram_stale when the last two Instagram runs found nothing', () => {
+    const facts = healthy();
+    facts.instagramRuns = [{ posts: 0 }, { posts: 0 }];
+    expect(pipelineChecks(facts, NOW)).toEqual(['instagram_stale']);
+    // Runs from before the count was recorded are unknown, not empty.
+    facts.instagramRuns = [{ posts: 0 }, { posts: null }];
+    expect(pipelineChecks(facts, NOW)).toEqual([]);
+    facts.instagramRuns = [{ posts: 0 }];
+    expect(pipelineChecks(facts, NOW)).toEqual([]);
+  });
+
+  it('fails instagram_stale when no Instagram item arrived in 72 hours while channels are enabled', () => {
+    const facts = healthy();
+    facts.channels[1]!.pipeline_videos = [item({ discovered_at: ago(73) })];
+    expect(pipelineChecks(facts, NOW)).toEqual(['instagram_stale']);
+    facts.channels[1]!.pipeline_videos = null;
+    expect(pipelineChecks(facts, NOW)).toEqual(['instagram_stale']);
+    // Newly added channels get 72 hours first, and no enabled Instagram channel means nothing to watch.
+    facts.channels[1]!.added_at = ago(10);
+    expect(pipelineChecks(facts, NOW)).toEqual([]);
+    expect(pipelineChecks({ ...facts, channels: [facts.channels[0]!] }, NOW)).toEqual([]);
   });
 
   it('fails transcripts_late when an eligible item has no transcript six hours after discovery', () => {
@@ -90,8 +117,9 @@ describe('pipeline health rules', () => {
     const facts = healthy();
     facts.channels[0]!.last_checked_at = ago(3);
     facts.channels[0]!.pipeline_videos = [item({ pipeline_transcripts: null }), item({ pipeline_takeaways: null, pipeline_analysis_runs: null })];
+    facts.instagramRuns = [{ posts: 0 }, { posts: 0 }];
     facts.services[0]!.month_spend_usd = 4;
-    expect(pipelineChecks(facts, NOW)).toEqual(['discovery_stale', 'transcripts_late', 'takeaways_late', 'over_budget']);
+    expect(pipelineChecks(facts, NOW)).toEqual(['discovery_stale', 'instagram_stale', 'transcripts_late', 'takeaways_late', 'over_budget']);
   });
 });
 
@@ -102,19 +130,19 @@ describe('pipelineSection', () => {
     from: (name: string) => {
       seen.push(name);
       const query: Record<string, unknown> = {};
-      for (const method of ['select', 'eq', 'gte', 'in', 'limit', 'abortSignal']) query[method] = () => query;
+      for (const method of ['select', 'eq', 'gte', 'in', 'not', 'order', 'limit', 'abortSignal']) query[method] = () => query;
       query.then = (resolve: (value: unknown) => unknown) => resolve({ data: tables[name] ?? [], error: null });
       return query;
     },
   });
 
-  it('reads two tables once per five minutes and reports only a status and check names', async () => {
+  it('reads three tables once per five minutes and reports only a status and check names', async () => {
     const seen: string[] = [];
-    const db = fakeDb({ pipeline_service_spend: healthy().services, pipeline_channels: healthy().channels }, seen);
+    const db = fakeDb({ pipeline_service_spend: healthy().services, pipeline_channels: healthy().channels, pipeline_social_runs: healthy().instagramRuns }, seen);
     expect(await pipelineSection({ now: () => NOW, db: db as never })).toEqual({ status: 'ok', failing: [] });
-    expect(seen.sort()).toEqual(['pipeline_channels', 'pipeline_service_spend']);
+    expect(seen.sort()).toEqual(['pipeline_channels', 'pipeline_service_spend', 'pipeline_social_runs']);
     expect(await pipelineSection({ now: () => NOW + 4 * 60_000, db: db as never })).toEqual({ status: 'ok', failing: [] });
-    expect(seen).toHaveLength(2);
+    expect(seen).toHaveLength(3);
   });
 
   it('reports degraded with the failing rules', async () => {

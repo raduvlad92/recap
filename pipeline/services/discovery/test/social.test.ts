@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { parseMessage } from '../../../shared/types';
-import { instagramMedia, settledUsage, socialInput, socialRows, wantedSocialChannels } from '../src/social';
+import type { Db } from '../../../shared/db';
+import { collectSocial, instagramMedia, settledUsage, socialInput, socialRows, wantedSocialChannels, type SocialApifyBinding } from '../src/social';
+import type { DiscoveryStore } from '../src/discovery';
 
 const now = new Date('2026-12-08T12:00:00Z');
 const since_at = '2026-12-06T12:00:00.123+00:00';
@@ -70,4 +72,33 @@ it('retains a captionless Instagram video and distinguishes a mixed carousel fro
     kind: 'carousel', complete: true, assets: [{ type: 'image', url: photo }, { type: 'video', url: video, previewUrl: photo }],
   });
   expect(instagramMedia({ type: 'Sidecar', childPosts: [childPosts[0], { type: 'Video', displayUrl: photo }], images: [photo, photo] }, url)).toMatchObject({ complete: false });
+});
+
+describe('finishing a social run', () => {
+  async function finish(items: unknown[]) {
+    const updates: Array<{ table: string; patch: Record<string, unknown> }> = [];
+    const active = { platform: 'instagram', check_date: '2026-12-29', channel_ids: ['instagram:designstudio', 'instagram:other'],
+      since_at: '2026-12-27T00:00:00Z', started_at: '2026-12-29T00:00:00Z', max_charge_usd: 0.016, run_id: 'runAbc12345' };
+    const db = {
+      select: async (table: string) => table === 'pipeline_social_runs' ? [active] : [],
+      insert: async (_table: string, rows: Array<{ video_id?: string }>) => rows.filter(row => row.video_id).map(row => ({ video_id: row.video_id })),
+      update: async (table: string, _filter: string, patch: Record<string, unknown>) => { updates.push({ table, patch }); return []; },
+      rpc: async () => 0,
+    } as unknown as Db;
+    const store = { service: async () => ({ name: 'discovery', enabled: true, monthly_budget_usd: 1.2, settings: {} }) } as unknown as DiscoveryStore;
+    const apify = {
+      socialRun: async () => ({ id: 'runAbc12345', status: 'SUCCEEDED', defaultDatasetId: 'dataAbc12345', usageTotalUsd: 0.005, finishedAt: '2026-12-29T00:01:00Z' }),
+      socialItems: async () => items,
+    } as unknown as SocialApifyBinding;
+    await collectSocial(db, store, apify, new Date('2026-12-29T00:15:00Z'), async () => {});
+    return updates;
+  }
+
+  it('records how many posts the run returned, zero when every channel came back empty', async () => {
+    const empty = await finish([{ url: 'https://www.instagram.com/designstudio/', error: 'no_items' }, { url: 'https://www.instagram.com/other/', error: 'no_items' }]);
+    expect(empty.filter(u => u.table === 'pipeline_channels').map(u => u.patch.last_check_status)).toEqual(['partial', 'partial']);
+    expect(empty.find(u => u.table === 'pipeline_social_runs')?.patch).toMatchObject({ posts: 0 });
+    const found = await finish([{ url: 'https://www.instagram.com/p/ABC_123/', ownerUsername: 'designstudio', timestamp: '2026-12-28T10:00:00Z', caption }]);
+    expect(found.find(u => u.table === 'pipeline_social_runs')?.patch).toMatchObject({ posts: 1 });
+  });
 });

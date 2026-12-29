@@ -43,7 +43,7 @@ describe('Cloudflare web worker', () => {
     expect(await response.json()).toEqual({ fixture: true });
   });
 
-  it('reports the serving release and a pipeline section from two read-only database requests', async () => {
+  it('reports the serving release and a pipeline section from three read-only database requests', async () => {
     resetPipelineSectionCache();
     const requests: string[] = [];
     vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
@@ -61,7 +61,7 @@ describe('Cloudflare web worker', () => {
     expect(body.hosting).toEqual({ provider: 'cloudflare', mode: 'active', release });
     expect(body.pipeline).toEqual({ status: 'ok', failing: [] });
     expect(response.headers.get('cache-control')).toBe('no-store');
-    expect(requests.sort()).toEqual(['GET /rest/v1/pipeline_channels', 'GET /rest/v1/pipeline_service_spend']);
+    expect(requests.sort()).toEqual(['GET /rest/v1/pipeline_channels', 'GET /rest/v1/pipeline_service_spend', 'GET /rest/v1/pipeline_social_runs']);
     resetPipelineSectionCache();
   });
 
