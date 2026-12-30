@@ -9,6 +9,12 @@ import { retryAt, type TranscriptsStore } from './transcripts';
 
 interface PostRow { video_id: string; instagram_media: InstagramMedia }
 
+/** A credit pause from the extractor: its own time if it is in the next 32 days, else next month. */
+export function pauseUntil(value: string | undefined, now: Date): string {
+  const at = Date.parse(value ?? '');
+  return at > now.getTime() && at - now.getTime() <= 32 * 86_400_000 ? new Date(at).toISOString() : nextMonthStartIso(now);
+}
+
 /** Inline limits apply to one request. Keep photos in order and send each video whole. */
 export function groupInstagramMedia(assets: InstagramAsset[]): InstagramAsset[][] {
   const groups: InstagramAsset[][] = [];
@@ -62,8 +68,8 @@ export async function prepareInstagram(db: Db, store: TranscriptsStore, extracto
         service: 'transcripts', provider: 'openrouter', ref, usd: cost ?? group.estimate / charges.length, estimated: cost == null,
       });
       if (!result.ok) {
-        await save({ status: 'failed', error: result.reason, next_attempt_at: 'budgetStop' in result && result.budgetStop ? nextMonthStartIso(now)
-          : retryAt(attempts, now) });
+        const stop = 'budgetStop' in result && result.budgetStop;
+        await save({ status: 'failed', error: result.reason.slice(0, 500), next_attempt_at: stop ? pauseUntil(result.pausedUntil, now) : retryAt(attempts, now) });
         log('transcripts', 'instagram_media_failed', { videoId, reason: result.reason });
         break;
       }

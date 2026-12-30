@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { youtubeTranscriptInput } from './apify';
 import { Db, eq, inList } from './db';
 import { mapLimit, backoffMs } from './log';
-import { callJson, estimateCallUsd, OpenRouterError } from './openrouter';
+import { callJson, creditStop, estimateCallUsd, OpenRouterError, providerDetail } from './openrouter';
 import { isSegmentArray, parseCaptions, quoteFor, renderSegments, sha256Hex, toSegments } from './segments';
 import { parseMessage } from './types';
 
@@ -112,6 +112,33 @@ describe('openrouter', () => {
   it('marks a credit-limit stop', async () => {
     const error = (await callJson({ ...call, fetcher: reply({ error: { code: 402, message: 'Insufficient credits' } }, 402) }).catch(e => e)) as OpenRouterError;
     expect(error.budgetStop).toBe(true);
+  });
+
+  // OpenRouter's real answer on 30 December 2026, for a 4.8 MB reel with $0.78 left on the key.
+  const videoRefusal = 'This request requires at least $1.00 in balance for video. To increase, visit https://openrouter.ai/workspaces/default/keys/5280731f4f3c and adjust the key\'s monthly limit';
+  const keyStatus = (remaining: number | null, resetsAt = '2027-01-01T00:00:00.000Z') => reply({ data: {
+    limit: 5, limit_remaining: remaining, effective_budget: remaining === null ? null : { scope: 'key_limit', remaining_usd: remaining, resets_at: resetsAt },
+  } });
+  const now = new Date('2026-12-30T08:00:00Z');
+
+  it('keeps OpenRouter\'s explanation without its links', async () => {
+    expect(providerDetail(videoRefusal)).toBe('This request requires at least $1.00 in balance for video.');
+    const error = (await callJson({ ...call, fetcher: reply({ error: { code: 402, message: videoRefusal } }, 402) }).catch(e => e)) as OpenRouterError;
+    expect(error).toMatchObject({ code: 'http_402', detail: 'This request requires at least $1.00 in balance for video.' });
+  });
+
+  it('pauses a 402 until the key resets only when the key lacks the headroom', async () => {
+    const video = new OpenRouterError('http_402', 'x', null, null, providerDetail(videoRefusal));
+    expect(await creditStop(video, 'k', { video: true, now, fetcher: keyStatus(0.78) })).toBe('2027-01-01T00:10:00.000Z');
+    // Enough left: an ordinary failure, retried as usual.
+    expect(await creditStop(video, 'k', { video: true, now, fetcher: keyStatus(3.2) })).toBeNull();
+    const text = new OpenRouterError('http_402', 'x', null, null, 'Insufficient credits');
+    expect(await creditStop(text, 'k', { video: false, now, fetcher: keyStatus(0.78) })).toBeNull();
+    expect(await creditStop(text, 'k', { video: false, now, fetcher: keyStatus(0.01, '2026-12-31T00:00:00.000Z') })).toBe('2026-12-31T00:10:00.000Z');
+    // A key without a limit is never near it; an unreadable key pauses until next month, as before.
+    expect(await creditStop(text, 'k', { video: false, now, fetcher: keyStatus(null) })).toBeNull();
+    expect(await creditStop(text, 'k', { video: false, now, fetcher: reply({}, 401) })).toBe('2027-01-01T00:10:00.000Z');
+    expect(await creditStop(new OpenRouterError('http_429', 'x'), 'k', { video: true, now, fetcher: keyStatus(0) })).toBeNull();
   });
 
   it('estimates conservatively', () => {

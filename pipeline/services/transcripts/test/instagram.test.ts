@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { extractMedia, mediaInput, mediaSegments, videoTimes } from '../../../shared/instagram-extraction';
 import type { InstagramAsset } from '../../../shared/instagram-media';
-import { groupInstagramMedia } from '../src/instagram';
+import { groupInstagramMedia, pauseUntil } from '../src/instagram';
 import { postEvidenceRule } from '../../../shared/post-prompts';
 
 const video = { type: 'video', url: 'https://video.cdninstagram.com/example.mp4', durationSeconds: 30 } as const;
@@ -49,6 +49,26 @@ describe('Instagram media evidence', () => {
     });
     expect(output.mock.calls).toEqual([[{ mode: 'video', time: '0s', duration: '45s', audio: true }],
       [{ mode: 'video', time: '45s', duration: '26s', audio: true }]]);
+  });
+
+  it('pauses a reel refused for credit only while the key lacks the $1.00 video headroom', async () => {
+    const refusal = 'This request requires at least $1.00 in balance for video. To increase, visit https://openrouter.ai/workspaces/default/keys/abc';
+    const run = (remaining: number) => extractMedia('key', [video], 0, 1, undefined, vi.fn<typeof fetch>().mockImplementation(async url => {
+      if (url === video.url) return new Response('mp4', { headers: { 'content-type': 'video/mp4' } });
+      if (String(url).endsWith('/api/v1/key')) return Response.json({ data: { effective_budget: { remaining_usd: remaining, resets_at: '2027-01-01T00:00:00.000Z' } } });
+      return Response.json({ error: { code: 402, message: refusal } }, { status: 402 });
+    }));
+    await expect(run(0.78)).resolves.toMatchObject({
+      ok: false, reason: 'Media extraction http_402: This request requires at least $1.00 in balance for video.',
+      budgetStop: true, pausedUntil: '2027-01-01T00:10:00.000Z',
+    });
+    const retried = await run(4.5);
+    expect(retried).toMatchObject({ ok: false, budgetStop: false });
+    expect(retried).not.toHaveProperty('pausedUntil');
+    const now = new Date('2026-12-30T08:00:00Z');
+    expect(pauseUntil('2027-01-01T00:10:00.000Z', now)).toBe('2027-01-01T00:10:00.000Z');
+    expect(pauseUntil(undefined, now)).toBe('2027-01-01T00:10:00.000Z');
+    expect(pauseUntil('2026-12-29T00:00:00.000Z', now)).toBe('2027-01-01T00:10:00.000Z');
   });
 
   it('distinguishes spoken words, on-screen text and observations and requires every slide', () => {
