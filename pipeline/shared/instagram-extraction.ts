@@ -1,6 +1,6 @@
 import type { Fetcher } from './db';
 import { instagramMediaUrl, MAX_INSTAGRAM_ASSETS, type InstagramAsset } from './instagram-media';
-import { callJson, OpenRouterError, type InputPart } from './openrouter';
+import { callJson, creditStop, OpenRouterError, type InputPart } from './openrouter';
 import type { Segment } from './types';
 
 const MAX_MEDIA_BYTES = 14 * 1024 * 1024;
@@ -168,7 +168,9 @@ export function mediaSegments(value: unknown, assets: InstagramAsset[], offset =
 
 interface MediaCharge { ref: string; cost: number | null }
 
-export type MediaExtraction = ({ ok: true; segments: Segment[] } | { ok: false; reason: string; budgetStop?: boolean }) & {
+/** `budgetStop`: the key is really near its limit; `pausedUntil` says when to try again (missing from
+ * workers deployed before 30 December, which then pause until next month). */
+export type MediaExtraction = ({ ok: true; segments: Segment[] } | { ok: false; reason: string; budgetStop?: boolean; pausedUntil?: string }) & {
   charges?: MediaCharge[];
   /** Keep the single-call receipt readable during independent Worker deploys. */
   ref?: string;
@@ -224,7 +226,10 @@ export async function extractMedia(apiKey: string, assets: InstagramAsset[], off
     if (provider?.generationId && !charges.some(charge => charge.ref === provider.generationId)) {
       charges.push({ ref: provider.generationId, cost: provider.costUsd });
     }
-    const reason = error instanceof MediaError ? error.message : provider ? `Media extraction ${provider.code}` : 'Instagram media could not be retrieved';
-    return { ok: false, reason, budgetStop: provider?.budgetStop, ...receipts() };
+    const reason = error instanceof MediaError ? error.message
+      : provider ? `Media extraction ${provider.code}${provider.detail ? `: ${provider.detail}` : ''}` : 'Instagram media could not be retrieved';
+    // A 402 pauses only when the key really lacks the headroom; otherwise it is retried like any failure.
+    const pausedUntil = provider ? await creditStop(provider, apiKey, { video: assets.some(asset => asset.type === 'video'), now: new Date(), fetcher }) : null;
+    return { ok: false, reason, budgetStop: !!pausedUntil, ...(pausedUntil ? { pausedUntil } : {}), ...receipts() };
   }
 }
