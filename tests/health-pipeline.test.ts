@@ -20,7 +20,9 @@ const healthy = (): PipelineFacts => ({
     { platform: 'instagram', added_at: ago(500), last_checked_at: ago(12), pipeline_videos: [item({ discovered_at: ago(60) })] },
   ],
   instagramRuns: [{ posts: 1 }, { posts: 0 }],
+  youtubeTranscripts: [{ status: 'failed', error: 'not returned by Apify' }, { status: 'ready', error: null }, { status: 'failed', error: 'x' }],
 });
+const BUILD_GONE = 'Apify acts/h7sDV53CddomktSi5/runs failed with HTTP 403: build-not-found';
 
 describe('pipeline health rules', () => {
   it('passes when every stage is on time', () => {
@@ -67,7 +69,7 @@ describe('pipeline health rules', () => {
     expect(pipelineChecks(facts, NOW)).toEqual(['transcripts_late']);
   });
 
-  it('does not count Shorts, no-captions, members-only or skipped items as late', () => {
+  it('does not count Shorts, no-captions or members-only items as late', () => {
     const facts = healthy();
     const late = (transcript: PipelineItem['pipeline_transcripts'], extra: Partial<PipelineItem> = {}) =>
       item({ pipeline_transcripts: transcript, discovered_at: ago(30), pipeline_takeaways: [], pipeline_analysis_runs: [], ...extra });
@@ -76,12 +78,33 @@ describe('pipeline health rules', () => {
       late({ status: 'short', ready_at: null }),
       late({ status: 'no_captions', ready_at: null, attempts: 1, next_attempt_at: null }),
       late({ status: 'unavailable', ready_at: null, attempts: 1, next_attempt_at: null }),
-      late({ status: 'failed', ready_at: null, attempts: 3, next_attempt_at: ago(-20) }),
     );
     expect(pipelineChecks(facts, NOW)).toEqual([]);
-    // Still retrying after six hours is late.
-    facts.channels[0]!.pipeline_videos!.push(late({ status: 'failed', ready_at: null, attempts: 2, next_attempt_at: ago(-1) }));
-    expect(pipelineChecks(facts, NOW)).toEqual(['transcripts_late']);
+  });
+
+  it('counts failed items as late, whether retries are left or not', () => {
+    for (const failed of [
+      { status: 'failed', ready_at: null, attempts: 2, next_attempt_at: ago(-1) },
+      { status: 'failed', ready_at: null, attempts: 3, next_attempt_at: ago(-20) },
+      { status: 'failed', ready_at: null, attempts: 4, next_attempt_at: null },
+    ]) {
+      const facts = healthy();
+      facts.channels[0]!.pipeline_videos!.push(item({ pipeline_transcripts: failed, discovered_at: ago(30), pipeline_takeaways: [], pipeline_analysis_runs: [] }));
+      expect(pipelineChecks(facts, NOW)).toEqual(['transcripts_late']);
+    }
+  });
+
+  it('fails transcripts_failing after three YouTube transcript failures in a row', () => {
+    const facts = healthy();
+    facts.youtubeTranscripts = [{ status: 'failed', error: BUILD_GONE }, { status: 'failed', error: BUILD_GONE }];
+    expect(pipelineChecks(facts, NOW)).toEqual([]);
+    facts.youtubeTranscripts.push({ status: 'failed', error: 'not returned by Apify' });
+    expect(pipelineChecks(facts, NOW)).toEqual(['transcripts_failing']);
+    // One success among the last three clears it, and a budget pause is over_budget's job.
+    facts.youtubeTranscripts[1] = { status: 'no_captions', error: 'no captions yet' };
+    expect(pipelineChecks(facts, NOW)).toEqual([]);
+    facts.youtubeTranscripts[1] = { status: 'failed', error: 'monthly budget reached' };
+    expect(pipelineChecks(facts, NOW)).toEqual([]);
   });
 
   it('fails takeaways_late when a ready item has no takeaways and no finished run six hours later', () => {
@@ -118,8 +141,10 @@ describe('pipeline health rules', () => {
     facts.channels[0]!.last_checked_at = ago(3);
     facts.channels[0]!.pipeline_videos = [item({ pipeline_transcripts: null }), item({ pipeline_takeaways: null, pipeline_analysis_runs: null })];
     facts.instagramRuns = [{ posts: 0 }, { posts: 0 }];
+    facts.youtubeTranscripts = [1, 2, 3].map(() => ({ status: 'failed', error: BUILD_GONE }));
     facts.services[0]!.month_spend_usd = 4;
-    expect(pipelineChecks(facts, NOW)).toEqual(['discovery_stale', 'instagram_stale', 'transcripts_late', 'takeaways_late', 'over_budget']);
+    expect(pipelineChecks(facts, NOW))
+      .toEqual(['discovery_stale', 'instagram_stale', 'transcripts_late', 'transcripts_failing', 'takeaways_late', 'over_budget']);
   });
 });
 
@@ -130,19 +155,23 @@ describe('pipelineSection', () => {
     from: (name: string) => {
       seen.push(name);
       const query: Record<string, unknown> = {};
-      for (const method of ['select', 'eq', 'gte', 'in', 'not', 'order', 'limit', 'abortSignal']) query[method] = () => query;
+      for (const method of ['select', 'eq', 'neq', 'gte', 'in', 'not', 'order', 'limit', 'abortSignal']) query[method] = () => query;
       query.then = (resolve: (value: unknown) => unknown) => resolve({ data: tables[name] ?? [], error: null });
       return query;
     },
   });
 
-  it('reads three tables once per five minutes and reports only a status and check names', async () => {
+  it('reads four tables once per five minutes and reports only a status and check names', async () => {
     const seen: string[] = [];
-    const db = fakeDb({ pipeline_service_spend: healthy().services, pipeline_channels: healthy().channels, pipeline_social_runs: healthy().instagramRuns }, seen);
+    const facts = healthy();
+    const db = fakeDb({
+      pipeline_service_spend: facts.services, pipeline_channels: facts.channels, pipeline_social_runs: facts.instagramRuns,
+      pipeline_transcripts: facts.youtubeTranscripts,
+    }, seen);
     expect(await pipelineSection({ now: () => NOW, db: db as never })).toEqual({ status: 'ok', failing: [] });
-    expect(seen.sort()).toEqual(['pipeline_channels', 'pipeline_service_spend', 'pipeline_social_runs']);
+    expect(seen.sort()).toEqual(['pipeline_channels', 'pipeline_service_spend', 'pipeline_social_runs', 'pipeline_transcripts']);
     expect(await pipelineSection({ now: () => NOW + 4 * 60_000, db: db as never })).toEqual({ status: 'ok', failing: [] });
-    expect(seen).toHaveLength(3);
+    expect(seen).toHaveLength(4);
   });
 
   it('reports degraded with the failing rules', async () => {

@@ -53,14 +53,16 @@ describe('Instagram media evidence', () => {
 
   it('pauses a reel refused for credit only while the key lacks the $1.00 video headroom', async () => {
     const refusal = 'This request requires at least $1.00 in balance for video. To increase, visit https://openrouter.ai/workspaces/default/keys/abc';
+    // The key resets in two days; the pause ends ten minutes after the reset.
+    const resetsAt = Math.floor(Date.now() / 60_000) * 60_000 + 2 * 86_400_000;
     const run = (remaining: number) => extractMedia('key', [video], 0, 1, undefined, vi.fn<typeof fetch>().mockImplementation(async url => {
       if (url === video.url) return new Response('mp4', { headers: { 'content-type': 'video/mp4' } });
-      if (String(url).endsWith('/api/v1/key')) return Response.json({ data: { effective_budget: { remaining_usd: remaining, resets_at: '2027-01-01T00:00:00.000Z' } } });
+      if (String(url).endsWith('/api/v1/key')) return Response.json({ data: { effective_budget: { remaining_usd: remaining, resets_at: new Date(resetsAt).toISOString() } } });
       return Response.json({ error: { code: 402, message: refusal } }, { status: 402 });
     }));
     await expect(run(0.78)).resolves.toMatchObject({
       ok: false, reason: 'Media extraction http_402: This request requires at least $1.00 in balance for video.',
-      budgetStop: true, pausedUntil: '2027-01-01T00:10:00.000Z',
+      budgetStop: true, pausedUntil: new Date(resetsAt + 600_000).toISOString(),
     });
     const retried = await run(4.5);
     expect(retried).toMatchObject({ ok: false, budgetStop: false });

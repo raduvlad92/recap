@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { youtubeTranscriptInput } from './apify';
+import { startRun, youtubeTranscriptInput } from './apify';
 import { Db, eq, inList } from './db';
 import { mapLimit, backoffMs } from './log';
 import { callJson, creditStop, estimateCallUsd, OpenRouterError, providerDetail } from './openrouter';
@@ -152,6 +152,28 @@ describe('apify input and helpers', () => {
     const input = youtubeTranscriptInput(['aaaaaaaaaaa', 'bbbbbbbbbbb']);
     expect(input.startUrls).toEqual([{ url: 'https://www.youtube.com/watch?v=aaaaaaaaaaa' }, { url: 'https://www.youtube.com/watch?v=bbbbbbbbbbb' }]);
     expect(input).toMatchObject({ maxResults: 2, maxResultsShorts: 0, transcriptionAndSubtitle: 'ALWAYS_SUBTITLES', subtitlesFormat: 'srt' });
+  });
+
+  it('falls back to the actor default build when the pinned build is gone', async () => {
+    const urls: string[] = [];
+    const run = { data: { id: 'run12345', status: 'READY', defaultDatasetId: 'data1234' } };
+    const fetcher = (async (url: string) => {
+      urls.push(url);
+      return urls.length === 1
+        ? new Response(JSON.stringify({ error: { type: 'build-not-found', message: 'Build with number "0.0.340" was not found.' } }), { status: 403 })
+        : new Response(JSON.stringify(run), { status: 201 });
+    }) as unknown as typeof fetch;
+    const started = await startRun({ token: 't', actorId: 'h7sDV53CddomktSi5', build: '0.0.340', input: {}, maxItems: 1, maxTotalChargeUsd: 0.01, fetcher });
+    expect(started.id).toBe('run12345');
+    expect(new URL(urls[0]!).searchParams.get('build')).toBe('0.0.340');
+    expect(new URL(urls[1]!).searchParams.has('build')).toBe(false);
+  });
+
+  it('does not retry other start failures', async () => {
+    let calls = 0;
+    const fetcher = (async () => { calls++; return new Response('{"error":{"type":"not-enough-usage-to-run-paid-actor"}}', { status: 403 }); }) as unknown as typeof fetch;
+    await expect(startRun({ token: 't', actorId: 'h7sDV53CddomktSi5', build: 'latest', input: {}, maxItems: 1, maxTotalChargeUsd: 0.01, fetcher })).rejects.toThrow(/HTTP 403/);
+    expect(calls).toBe(1);
   });
 
   it('runs tasks with bounded concurrency in order', async () => {
