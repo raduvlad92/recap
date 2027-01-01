@@ -13,9 +13,7 @@
 
 ## Next
 
-- [ ] **1 January: set the Pipeline v2 budgets to the $5 split** (whoever runs first that day). December's caps are higher only because of the 8 December backfill. One statement:
-  `update pipeline_services set monthly_budget_usd = case name when 'checker' then 1.90 when 'discovery' then 1.30 when 'takeaways' then 0.60 when 'transcripts' then 0.60 when 'keywords' then 0.30 when 'guides' then 0.30 else 0 end;`
-  Expected spend is about $3.70 a month at today's volume.
+- [ ] Instagram: a post whose stored video link expires while it waits (CDN 403) cannot be retried without fetching the post again; add that refresh (1 January: 1 ShortCircuit reel from 29 December).
 - [ ] Guides: paused on 9 December. Before switching them back on, fix the 9 runs that failed with "Invalid guide citation or step order" (founder's guide thread).
 - [ ] Checker: flag prices whose decimal looks mis-transcribed (not in `ck5` either).
 - [ ] Grow the labelled test set ([PHASE-2-TEST-SET.json](docs/pipeline/PHASE-2-TEST-SET.json): 10 videos, labelled by an agent) with about an hour of founder labelling.

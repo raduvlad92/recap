@@ -59,7 +59,8 @@ export function retryAt(attempts: number, now: Date): string | null {
 function settings(service: ServiceRow) {
   return {
     actorId: stringSetting(service, 'apifyActorId', 'h7sDV53CddomktSi5', /^[A-Za-z0-9~_-]{3,60}$/),
-    build: stringSetting(service, 'apifyBuild', '0.0.340', /^(?:\d+\.\d+\.\d+|latest)$/),
+    // The `latest` tag cannot be deleted the way a numbered build can (0.0.340 was, 30 December 2026).
+    build: stringSetting(service, 'apifyBuild', 'latest', /^(?:\d+\.\d+\.\d+|latest)$/),
     perRun: numberSetting(service, 'maxVideosPerRun', 25, 1, 50),
     price: numberSetting(service, 'estimatedUsdPerVideo', 0.006, 0.0001, 0.1),
     // Kept in the database so the public repository does not carry the account URL.

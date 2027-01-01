@@ -1,14 +1,17 @@
 /** The `pipeline` section of plain GET /api/health: is Pipeline v2 still moving? It uses the daily
- * check's rules (PM, 19 December 2026; instagram_stale 29 December) so a health poll sees when
- * discovery, transcripts or analysis stop. Public, so it carries only a status and short check names:
- * no ids, titles, amounts, keys or emails. Three small service-role reads with a three-second limit, cached per isolate for five
+ * check's rules (PM, 19 December 2026; instagram_stale 29 December; transcripts_failing 1 January) so a
+ * health poll sees when discovery, transcripts or analysis stop. Public, so it carries only a status and short
+ * check names: no ids, titles, amounts, keys or emails. Four small service-role reads with a three-second limit, cached per isolate for five
  * minutes, so deploy checks that poll this endpoint never wait on the database. The fuller checks
  * stay at /api/health?pipeline=v2 (pipeline-v2-health.ts). */
-import { transcriptSkipped, type TranscriptAttempts } from '../../../pipeline/shared/transcript-skip';
+import type { TranscriptAttempts } from '../../../pipeline/shared/transcript-skip';
 import { database } from './admin-data';
 
-export type PipelineCheck = 'discovery_stale' | 'instagram_stale' | 'transcripts_late' | 'takeaways_late' | 'over_budget' | 'unreadable';
-export const PIPELINE_CHECKS: readonly PipelineCheck[] = ['discovery_stale', 'instagram_stale', 'transcripts_late', 'takeaways_late', 'over_budget', 'unreadable'];
+export type PipelineCheck = 'discovery_stale' | 'instagram_stale' | 'transcripts_late' | 'transcripts_failing' | 'takeaways_late'
+  | 'over_budget' | 'unreadable';
+export const PIPELINE_CHECKS: readonly PipelineCheck[] = [
+  'discovery_stale', 'instagram_stale', 'transcripts_late', 'transcripts_failing', 'takeaways_late', 'over_budget', 'unreadable',
+];
 
 export interface PipelineSection { status: 'ok' | 'degraded'; failing: PipelineCheck[] }
 
@@ -35,6 +38,8 @@ export interface PipelineFacts {
   /** The latest finished Instagram runs, newest first: how many attributable posts each returned
    * (null for runs from before the count was recorded). */
   instagramRuns: Array<{ posts: number | null }>;
+  /** The latest YouTube transcript outcomes (not in-flight requests), newest first. */
+  youtubeTranscripts: Array<{ status: string; error: string | null }>;
 }
 
 const MINUTE = 60_000, HOUR = 60 * MINUTE;
@@ -46,8 +51,14 @@ const LOOKBACK = 48 * HOUR;
 /** Instagram is checked once a day; three days without a new post is the alarm. */
 const INSTAGRAM_QUIET = 72 * HOUR;
 const READ_LIMIT_MS = 3_000;
-/** Final without a transcript by design: a Short, no captions, or members-only/private ('unavailable'). */
+/** Final without a transcript by design: a Short, no captions, or members-only/private ('unavailable').
+ * A failed item is not final, even after its last attempt (1 January 2027: a removed Apify build failed
+ * every video for two days while this check counted them as skipped by design). */
 const FINAL = new Set(['ready', 'short', 'no_captions', 'unavailable']);
+/** Provider failures in a row that mean the transcript provider itself is down. */
+const FAILURES_IN_A_ROW = 3;
+/** A budget pause, reported by over_budget instead. */
+const BUDGET_PAUSE = /budget reached/i;
 
 const transcriptOf = (item: PipelineItem): Transcript | null =>
   Array.isArray(item.pipeline_transcripts) ? item.pipeline_transcripts[0] ?? null : item.pipeline_transcripts;
@@ -73,15 +84,22 @@ export function pipelineChecks(facts: PipelineFacts, now: number): PipelineCheck
   const items = facts.channels.flatMap(c => c.pipeline_videos ?? []).filter(item => age(item.discovered_at) <= LOOKBACK);
   for (const item of items) {
     const transcript = transcriptOf(item);
-    // transcripts_late: an item that should have a transcript has none six hours after discovery.
-    // Shorts, no-captions and members-only items are final by design, and so is an item skipped
-    // after three failed attempts (reported in ?pipeline=v2 as `skipped`, PM 11 December).
-    const final = !!transcript && (FINAL.has(transcript.status) || transcriptSkipped(transcript));
+    // transcripts_late: an item that should have a transcript has none six hours after discovery, whether
+    // it is still waiting or has failed (retries left or not). Shorts, no-captions and members-only items
+    // are final by design.
+    const final = !!transcript && FINAL.has(transcript.status);
     if (item.is_short !== true && !final && age(item.discovered_at) > LATE) failing.add('transcripts_late');
     // takeaways_late: six hours after its transcript was ready, an item has no takeaways and no
     // finished takeaways run. A finished run with no takeaways (an ad, too short) is by design.
     if (transcript?.status === 'ready' && age(transcript.ready_at) > LATE
       && !item.pipeline_takeaways?.length && !item.pipeline_analysis_runs?.length) failing.add('takeaways_late');
+  }
+
+  // transcripts_failing: the last three YouTube transcript attempts all failed, so the provider (the Apify
+  // actor) is probably down. It fires on the third failure instead of waiting six hours for transcripts_late.
+  const latest = facts.youtubeTranscripts.slice(0, FAILURES_IN_A_ROW);
+  if (latest.length === FAILURES_IN_A_ROW && latest.every(t => t.status === 'failed' && !BUDGET_PAUSE.test(t.error ?? ''))) {
+    failing.add('transcripts_failing');
   }
 
   // over_budget: a service has spent its whole monthly budget (it stops there), or spent with none.
@@ -101,11 +119,11 @@ async function rows<T>(query: PromiseLike<{ data: unknown; error: unknown }>): P
   return data as T[];
 }
 
-/** Three reads: budgets with this month's spend, enabled channels with their recent items embedded,
- * and the post counts of the last two Instagram runs. */
+/** Four reads: budgets with this month's spend, enabled channels with their recent items embedded,
+ * the post counts of the last two Instagram runs, and the last three YouTube transcript outcomes. */
 export async function readPipelineFacts(db: DB, now: number, signal: AbortSignal): Promise<PipelineFacts> {
   const since = new Date(now - INSTAGRAM_QUIET).toISOString();
-  const [services, channels, instagramRuns] = await Promise.all([
+  const [services, channels, instagramRuns, youtubeTranscripts] = await Promise.all([
     rows<PipelineFacts['services'][number]>(db.from('pipeline_service_spend')
       .select('name,monthly_budget_usd,month_spend_usd').abortSignal(signal)),
     rows<PipelineFacts['channels'][number]>(db.from('pipeline_channels')
@@ -121,8 +139,12 @@ export async function readPipelineFacts(db: DB, now: number, signal: AbortSignal
     rows<PipelineFacts['instagramRuns'][number]>(db.from('pipeline_social_runs').select('posts')
       .eq('platform', 'instagram').not('processed_at', 'is', null).order('check_date', { ascending: false }).limit(2)
       .abortSignal(signal)),
+    // YouTube ids have no platform prefix; social posts are `instagram:…`, `x:…` and so on.
+    rows<PipelineFacts['youtubeTranscripts'][number]>(db.from('pipeline_transcripts').select('status,error')
+      .not('video_id', 'like', '%:%').neq('status', 'requested').order('updated_at', { ascending: false }).limit(FAILURES_IN_A_ROW)
+      .abortSignal(signal)),
   ]);
-  return { services, channels, instagramRuns };
+  return { services, channels, instagramRuns, youtubeTranscripts };
 }
 
 let cached: { until: number; value: PipelineSection } | null = null;

@@ -1,4 +1,5 @@
 import type { Fetcher } from './db';
+import { log } from './log';
 
 const API = 'https://api.apify.com/v2/';
 
@@ -53,6 +54,7 @@ export function youtubeTranscriptInput(videoIds: readonly string[]): Record<stri
 export interface StartRun {
   token: string;
   actorId: string;
+  /** A build number or tag. If Apify no longer has it, the run falls back to the actor's default build. */
   build: string;
   input: Record<string, unknown>;
   maxItems: number;
@@ -63,9 +65,26 @@ export interface StartRun {
   fetcher?: Fetcher;
 }
 
+/** Apify answers 403 or 404 `build-not-found` when an actor's owner removes a build (0.0.340 of the
+ * YouTube actor vanished on 30 December 2026 and every transcript failed until it was noticed). */
+export function buildNotFound(error: unknown): boolean {
+  return error instanceof ApifyError && (error.status === 403 || error.status === 404) && error.message.includes('build-not-found');
+}
+
+/** Start a run on the pinned build; if that build is gone, start it once more on the actor's default build. */
 export async function startRun(start: StartRun): Promise<ApifyRun> {
+  try {
+    return await startOn(start, start.build);
+  } catch (error) {
+    if (!start.build || !buildNotFound(error)) throw error;
+    log('apify', 'build_not_found', { actorId: start.actorId, build: start.build });
+    return startOn(start, '');
+  }
+}
+
+async function startOn(start: StartRun, build: string): Promise<ApifyRun> {
   const params = new URLSearchParams({
-    build: start.build, timeout: String(start.timeoutSecs ?? 300), maxItems: String(start.maxItems),
+    ...(build ? { build } : {}), timeout: String(start.timeoutSecs ?? 300), maxItems: String(start.maxItems),
     maxTotalChargeUsd: start.maxTotalChargeUsd.toFixed(4), restartOnError: 'false', waitForFinish: '0',
   });
   if (start.webhookUrl) {
